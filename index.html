@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Agent Mesh Transport — Serverless Layer-7 Transport for Multi-Host AI Coding Agents</title>
+  <meta name="description" content="A plain-English overview of serverless Layer-7 transport, three-plane sync and preferred anchors for AI coding agents that run across many machines." />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="progress-bar" id="progressBar" aria-hidden="true"></div>
+
+  <nav class="topbar" aria-label="Primary">
+    <div class="topbar-inner">
+      <a class="brand" href="./index.html">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>Agent Mesh Transport</span>
+      </a>
+      <div class="nav-links">
+        <a class="topbar-link current" href="./index.html" aria-current="page">Overview</a>
+        <a class="topbar-link" href="./transport-and-bootstrapping.html">Transport</a>
+        <a class="topbar-link" href="./three-plane-sync-and-anchors.html">Sync &amp; Anchors</a>
+        <a class="topbar-link" href="./t3code-audit-and-roadmap.html">t3code Audit</a>
+        <a class="topbar-link" href="./blog/index.html">Field Notes</a>
+      </div>
+      <div class="topbar-actions">
+        <a class="topbar-link" href="https://github.com/deepwatrcreatur/agent-mesh-transport" target="_blank" rel="noopener">GitHub</a>
+        <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle color theme">Theme</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="page-grid" id="top">
+    <aside class="toc" aria-label="Table of contents">
+      <p class="toc-title">On This Page</p>
+      <ol>
+        <li><a href="#s1">I. Why It Breaks</a></li>
+        <li><a href="#s2">II. The Core Shift</a></li>
+        <li><a href="#s3">III. Three Planes</a></li>
+        <li><a href="#s4">IV. Keeping Agents Off the Mesh</a></li>
+        <li><a href="#s5">V. Honest Boundaries</a></li>
+        <li><a href="#s6">VI. Choose Your Depth</a></li>
+      </ol>
+      <hr class="toc-divider" />
+      <p class="toc-title">In This Volume</p>
+      <ul class="toc-companion">
+        <li><a href="./transport-and-bootstrapping.html">01 &middot; Transport &amp; Bootstrapping</a></li>
+        <li><a href="./three-plane-sync-and-anchors.html">02 &middot; Three-Plane Sync &amp; Anchors</a></li>
+        <li><a href="./t3code-audit-and-roadmap.html">03 &middot; t3code Audit &amp; Roadmap</a></li>
+        <li><a href="./blog/rex-tailscale-autopsy.html">Field Note 01 &middot; Rex + Tailscale</a></li>
+        <li><a href="./blog/theo-t3code-discovery-and-bandwidth.html">Field Note 02 &middot; t3code Discovery</a></li>
+      </ul>
+      <hr class="toc-divider" />
+      <p class="toc-title">Sibling Volume</p>
+      <ul class="toc-companion">
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/" target="_blank" rel="noopener">Workspace-Native Forge &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/scale-and-skeptics.html" target="_blank" rel="noopener">Protocols, Storage &amp; Scale &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/supply-chain-and-ci.html" target="_blank" rel="noopener">Security &amp; Supply Chain &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/blog/codespaces-and-homelab-trap.html" target="_blank" rel="noopener">The Homelab Trap &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/blog/four-layer-agent-identity-map.html" target="_blank" rel="noopener">Four-Layer Identity Map &nearr;</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header>
+        <p class="kicker">Executive &amp; Product Overview &middot; Plain-Language Guide</p>
+        <h1>Agent Mesh Transport: Reaching Your Coding Agents Without a VPN, a Relay Account, or an Awake Laptop</h1>
+        <p class="subtitle">Coding agents now run across laptops, desktops and servers, but the tools for reaching them were built for one person and one machine. This is a design for connecting them by <strong>cryptographic identity</strong>, syncing only what is needed, and keeping untrusted agents off the network entirely.</p>
+        <div class="meta">
+          <span>December 28, 2026</span>
+          <span>&middot;</span>
+          <span>6 min read</span>
+        </div>
+        <div class="meta-tags">
+          <span class="tag">overview</span>
+          <span class="tag">ai-agents</span>
+          <span class="tag">iroh</span>
+          <span class="tag">quic</span>
+          <span class="tag">local-first</span>
+        </div>
+      </header>
+
+      <div class="callout amber">
+        <span class="callout-label">Project Status &middot; Architecture Specification &amp; Field Research</span>
+        <p><strong>Not a shipped product.</strong> This site combines three things: an autopsy of a real homelab failure, a source audit of <a href="https://github.com/pingdotgg/t3code" target="_blank" rel="noopener"><code>pingdotgg/t3code</code></a> at commit <code>bb6439df</code>, and an open specification for transport and sync.</p>
+        <p>Technical pages mark which is which: <span class="badge badge-yes">Observed</span> or <span class="badge badge-yes">Source-verified</span> for what we checked, <span class="badge badge-partial">Design target</span> for what we propose. No performance target here has been benchmarked yet.</p>
+      </div>
+      <div class="callout teal">
+        <span class="callout-label">In Plain English</span>
+        <p><strong>The problem:</strong> remote coding agents are bolted onto SSH from 1995, VPNs that treat every machine as equally trusted, and cloud relays. That breaks when a tablet changes networks, a link is slow, or a laptop goes to sleep.</p>
+        <p><strong>The idea:</strong> let the app connect directly to a machine’s public key (<code>iroh</code>), split traffic into three planes by urgency, and let an always-on machine you own hold encrypted catch-up copies.</p>
+      </div>
+
+      <section id="s1">
+        <h2><span class="sec-num">Section I</span>Why VPNs and Cloud Relays Break for Multi-Host AI Agents</h2>
+        <p>A coding agent used to live where you sat. Now one person may have agents running on a laptop, a desktop and an always-on server, and wants to check all of them from a tablet on a train. The usual answer is to stitch together SSH, a private VPN and somebody’s cloud relay.</p>
+        <p>On December 28, 2026 we took apart one such setup after its remote terminals kept dropping. The server was fine. These things were not:</p>
+        <ul>
+          <li><strong>The tablet changed address four times in one second.</strong> Its network identity moved between IPv4 and rotating IPv6 addresses, and in-flight terminal connections were dropped soon after.</li>
+          <li><strong>A workstation with two cables on one network confused its own tunnel.</strong> The VPN switched paths 41 times in under two hours.</li>
+          <li><strong>About seven devices had become 13 VPN nodes.</strong> Each app that embedded its own VPN client added another machine to expire, go stale or misconfigure.</li>
+        </ul>
+        <p>Cloud relays avoid much of this, but add an account, a hosted service and an extra stop for your traffic. And neither approach helps with the most ordinary failure: you close the laptop, and its agent’s work becomes unreadable from everywhere else.</p>
+        <a class="deep-dive-link" href="./blog/rex-tailscale-autopsy.html"><span><strong>Field Note 01:</strong> the full autopsy, including the red herrings</span><span>Read &rarr;</span></a>
+      </section>
+
+      <section id="s2">
+        <h2><span class="sec-num">Section II</span>The Core Shift: From Network Plumbing to App Transport</h2>
+        <p>A VPN gives a <em>machine</em> an address on a private network. Every app on top then has to work out who is calling and what to do when the address changes.</p>
+        <p>A Layer-7 transport such as <a href="https://www.iroh.computer/" target="_blank" rel="noopener"><code>iroh</code></a> gives the <em>app itself</em> a cryptographic identity. You connect to a public key, not an IP address. The key stays the same when the device moves from Wi-Fi to cellular, so the connection has something stable to hold on to.</p>
+        <figure class="diagram">
+          <svg viewBox="0 0 760 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="ov-t ov-d">
+            <title id="ov-t">Three ways to connect a developer tool across machines</title>
+            <desc id="ov-d">Side-by-side comparison of a Layer-3 VPN, a cloud relay, and a Layer-7 cryptographic mesh by what they join, how they address it, where trust lives, and what each suits.</desc>
+            <defs><marker id="ov" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)" /></marker></defs>
+            <rect x="16" y="24" width="228" height="176" rx="10" fill="var(--surface-elevated)" stroke="var(--border-strong)" stroke-width="1.2" />
+            <text x="29" y="47" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--text)">Layer-3 VPN</text>
+            <text x="29" y="66" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Joins whole machines</text>
+            <text x="29" y="82" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Address: a virtual IP</text>
+            <text x="29" y="98" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Trust: network membership</text>
+            <text x="29" y="114" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Great for SSH, file shares,</text>
+            <text x="29" y="130" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">dashboards, old protocols</text>
+            <text x="29" y="146" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Needs an OS network interface</text>
+            <rect x="266" y="24" width="228" height="176" rx="10" fill="var(--surface-elevated)" stroke="var(--border-strong)" stroke-width="1.2" />
+            <text x="279" y="47" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--text)">Cloud relay</text>
+            <text x="279" y="66" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Joins accounts</text>
+            <text x="279" y="82" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Address: a hosted URL</text>
+            <text x="279" y="98" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Trust: the provider’s login</text>
+            <text x="279" y="114" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Great for browsers and</text>
+            <text x="279" y="130" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">quick setup</text>
+            <text x="279" y="146" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Traffic crosses the relay</text>
+            <rect x="516" y="24" width="228" height="176" rx="10" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2" />
+            <text x="529" y="47" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--accent)">Layer-7 mesh</text>
+            <text x="529" y="66" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Joins app instances</text>
+            <text x="529" y="82" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Address: a public key</text>
+            <text x="529" y="98" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Trust: keys you signed</text>
+            <text x="529" y="114" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Great for roaming agents,</text>
+            <text x="529" y="130" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">terminals and sync</text>
+            <text x="529" y="146" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Relay only when needed</text>
+          </svg>
+          <figcaption><strong>Three ways to connect the same tool.</strong> They can coexist. The question is which one your app should depend on for identity and session continuity.</figcaption>
+        </figure>
+
+        <p>Both a mesh VPN and <code>iroh</code> punch through home routers in much the same way, so the app does not need a VPN underneath it. What changes is where the secure tunnel ends: at the operating system, or inside the app that knows what the session means.</p>
+        <a class="deep-dive-link" href="./transport-and-bootstrapping.html"><span><strong>Deep Dive 01:</strong> full comparison, roaming, and how devices find each other</span><span>Read &rarr;</span></a>
+      </section>
+
+      <section id="s3">
+        <h2><span class="sec-num">Section III</span>Three Planes Instead of One Firehose</h2>
+        <p>Better transport does not help if you push everything through it. “Is that machine awake?”, “what did I miss?” and “show me this terminal now” have very different needs. This design gives each its own plane:</p>
+        <div class="capability-grid">
+          <div class="cap-card">
+            <span class="cap-num">PLANE 1 &middot; WHO IS THERE</span>
+            <h3>Tiny signed status notes</h3>
+            <p>Each machine gossips a note under 500 bytes: I am here, this is my latest event, this many threads are active. Enough to draw a sidebar without connecting to every host.</p>
+          </div>
+          <div class="cap-card">
+            <span class="cap-num">PLANE 2 &middot; WHAT DID I MISS</span>
+            <h3>Encrypted catch-up, on demand</h3>
+            <p>Missing history and diffs travel as encrypted chunks, fetched only when someone opens a thread. An always-on machine keeps copies for the laptops that sleep.</p>
+          </div>
+          <div class="cap-card">
+            <span class="cap-num">PLANE 3 &middot; SHOW ME NOW</span>
+            <h3>Direct live streams</h3>
+            <p>Terminal output flows straight from the machine doing the work to the person watching, and only while they are watching.</p>
+          </div>
+        </div>
+
+        <p>The always-on helper is called a <strong>Preferred Anchor</strong>. The fleet picks one automatically, much as some controllerless Wi-Fi systems let the access points elect a coordinator. It stores ciphertext it need not be able to read, and it never takes over running the agent.</p>
+        <a class="deep-dive-link" href="./three-plane-sync-and-anchors.html"><span><strong>Deep Dive 02:</strong> wire budgets, anchor election and failure modes</span><span>Read &rarr;</span></a>
+      </section>
+
+      <section id="s4">
+        <h2><span class="sec-num">Section IV</span>Keeping Untrusted Coding Agents Off the Mesh</h2>
+        <p>A coding agent runs code it found on the internet. It should not also hold keys to your other machines.</p>
+        <p>In this design, each agent runs in a disposable virtual machine with no VPN membership, no mesh key and no raw API or Git credentials. A supervisor on the host holds those. It checks what the agent changed, asks a person when approval is needed, and adds credentials to approved outbound requests on the agent’s behalf.</p>
+        <p>If a poisoned package takes over the VM, the attacker gets a workspace that was going to be deleted anyway. The supervisor is then the boundary that must hold, and it deserves the most scrutiny.</p>
+        <a class="deep-dive-link" href="./three-plane-sync-and-anchors.html#microvm"><span><strong>Deep Dive 02:</strong> the zero-secret MicroVM boundary</span><span>Read &rarr;</span></a>
+      </section>
+
+      <section id="s5">
+        <h2><span class="sec-num">Section V</span>Honest Boundaries: What This Does and Does Not Replace</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Question</th><th>Answer</th></tr></thead>
+            <tbody>
+              <tr><td>Do relays go away?</td><td><strong>No.</strong> Some networks block direct connections. Traffic then crosses a relay, which sees encrypted packets and connection metadata but not content.</td></tr>
+              <tr><td>Does it work in a browser tab?</td><td><strong>Not directly.</strong> Browsers cannot open the raw UDP sockets that hole-punching needs. Web clients need a relay or a bridge through a machine you own.</td></tr>
+              <tr><td>Can I uninstall my VPN?</td><td><strong>Probably not.</strong> Recovery SSH, file shares, monitoring and internal web pages still want a network-level overlay.</td></tr>
+              <tr><td>Can I keep working while the laptop sleeps?</td><td><strong>You can read, not resume.</strong> To run the agent again, wake the laptop or fork its last checkpoint on another machine.</td></tr>
+              <tr><td>Can I install this today?</td><td><strong>No.</strong> The mesh is a specification. The autopsy and the source audit are the parts already done.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="s6">
+        <h2><span class="sec-num">Section VI</span>Choose Your Depth</h2>
+        <div class="roadmap" style="margin-top: 1.5rem;">
+          <p class="roadmap-title">Technical Deep Dives</p>
+          <div class="roadmap-grid">
+            <a class="roadmap-card" href="./transport-and-bootstrapping.html"><span class="roadmap-card-kicker">01 &middot; Networking</span><span class="roadmap-card-title">Transport &amp; Bootstrapping</span><span class="roadmap-card-desc">L3 VPN vs. L7 mesh, QUIC under roaming, and joining a fleet without an account server.</span></a>
+            <a class="roadmap-card" href="./three-plane-sync-and-anchors.html"><span class="roadmap-card-kicker">02 &middot; Sync &amp; Trust</span><span class="roadmap-card-title">Three-Plane Sync &amp; Anchors</span><span class="roadmap-card-desc">Wire budgets, Preferred Anchor election, and the zero-secret MicroVM boundary.</span></a>
+            <a class="roadmap-card" href="./t3code-audit-and-roadmap.html"><span class="roadmap-card-kicker">03 &middot; Source Audit</span><span class="roadmap-card-title">t3code Audit &amp; Roadmap</span><span class="roadmap-card-desc">What <code>t3code</code> already does well, six bottlenecks with file paths, and five opt-in PRs.</span></a>
+          </div>
+        </div>
+        <div class="roadmap">
+          <p class="roadmap-title">Field Notes</p>
+          <div class="roadmap-grid">
+            <a class="roadmap-card" href="./blog/rex-tailscale-autopsy.html"><span class="roadmap-card-kicker">Field Note 01</span><span class="roadmap-card-title">The Server Was Fine</span><span class="roadmap-card-desc">A live autopsy of dropped remote terminals, and five flaws in tying an app to a VPN.</span></a>
+            <a class="roadmap-card" href="./blog/theo-t3code-discovery-and-bandwidth.html"><span class="roadmap-card-kicker">Field Note 02</span><span class="roadmap-card-title">Discovery &amp; Slow Links in t3code</span><span class="roadmap-card-desc">Why multi-machine use still hurts despite strong wire engineering, and what to fix first.</span></a>
+            <a class="roadmap-card" href="https://deepwatrcreatur.github.io/next-gen-code-forge/" target="_blank" rel="noopener"><span class="roadmap-card-kicker">Sibling Volume</span><span class="roadmap-card-title">The Workspace-Native Forge &nearr;</span><span class="roadmap-card-desc">The wider architecture for governed, forkable agent workspaces.</span></a>
+          </div>
+        </div>
+      </section>
+
+      <nav class="page-nav" aria-label="Page navigation">
+        <a class="next" href="./transport-and-bootstrapping.html"><span class="page-nav-dir">Next &rarr;</span><span class="page-nav-title">Deep Dive 01: Transport &amp; Bootstrapping</span></a>
+      </nav>
+
+      <footer>
+        <span>Agent Mesh Transport &middot; companion to <a href="https://deepwatrcreatur.github.io/next-gen-code-forge/" target="_blank" rel="noopener">The Workspace-Native Forge</a></span>
+        <span><a href="./index.html">Overview</a> &middot; <a href="./blog/index.html">Field Notes</a> &middot; <a href="https://github.com/deepwatrcreatur/agent-mesh-transport" target="_blank" rel="noopener">GitHub</a></span>
+      </footer>
+    </article>
+  </div>
+
+  <script src="./site.js"></script>
+</body>
+</html>

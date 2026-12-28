@@ -1,0 +1,158 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Field Note 02: Why Multi-Machine t3code Still Hurts — Agent Mesh Transport</title>
+  <meta name="description" content="A constructive engineering response to Theo Browne on multi-instance discovery and slow-link sync in t3code." />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <div class="progress-bar" id="progressBar" aria-hidden="true"></div>
+
+  <nav class="topbar" aria-label="Primary">
+    <div class="topbar-inner">
+      <a class="brand" href="../index.html">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>Agent Mesh Transport</span>
+      </a>
+      <div class="nav-links">
+        <a class="topbar-link" href="../index.html">Overview</a>
+        <a class="topbar-link" href="../transport-and-bootstrapping.html">Transport</a>
+        <a class="topbar-link" href="../three-plane-sync-and-anchors.html">Sync &amp; Anchors</a>
+        <a class="topbar-link" href="../t3code-audit-and-roadmap.html">t3code Audit</a>
+        <a class="topbar-link current" href="../blog/index.html">Field Notes</a>
+      </div>
+      <div class="topbar-actions">
+        <a class="topbar-link" href="https://github.com/deepwatrcreatur/agent-mesh-transport" target="_blank" rel="noopener">GitHub</a>
+        <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle color theme">Theme</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="page-grid" id="top">
+    <aside class="toc" aria-label="Table of contents">
+      <p class="toc-title">On This Page</p>
+      <ol>
+        <li><a href="#praise">1. The Hard Part Is Done</a></li>
+        <li><a href="#discovery">2. Why Discovery Hurts</a></li>
+        <li><a href="#bandwidth">3. Why Slow Links Hurt</a></li>
+        <li><a href="#fix">4. Four PRs</a></li>
+        <li><a href="#limits">5. What This Will Not Fix</a></li>
+      </ol>
+      <hr class="toc-divider" />
+      <p class="toc-title">In This Volume</p>
+      <ul class="toc-companion">
+        <li><a href="../index.html">&larr; Overview</a></li>
+        <li><a href="../transport-and-bootstrapping.html">01 &middot; Transport &amp; Bootstrapping</a></li>
+        <li><a href="../three-plane-sync-and-anchors.html">02 &middot; Three-Plane Sync &amp; Anchors</a></li>
+        <li><a href="../t3code-audit-and-roadmap.html">03 &middot; t3code Audit &amp; Roadmap</a></li>
+        <li><a href="../blog/rex-tailscale-autopsy.html">Field Note 01 &middot; Rex + Tailscale</a></li>
+      </ul>
+      <hr class="toc-divider" />
+      <p class="toc-title">Sibling Volume</p>
+      <ul class="toc-companion">
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/" target="_blank" rel="noopener">Workspace-Native Forge &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/scale-and-skeptics.html" target="_blank" rel="noopener">Protocols, Storage &amp; Scale &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/supply-chain-and-ci.html" target="_blank" rel="noopener">Security &amp; Supply Chain &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/blog/codespaces-and-homelab-trap.html" target="_blank" rel="noopener">The Homelab Trap &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/blog/four-layer-agent-identity-map.html" target="_blank" rel="noopener">Four-Layer Identity Map &nearr;</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header>
+        <p class="breadcrumb"><a href="../index.html">Agent Mesh Transport</a> / <a href="./index.html">Field Notes</a> / 02</p>
+        <p class="kicker">Field Note 02 &middot; Ecosystem Response</p>
+        <h1>Why Multi-Machine t3code Still Hurts, and What to Fix First</h1>
+        <p class="subtitle"><code>t3code</code> has some of the more careful streaming code we have read. Running it across several machines can still be awkward, because the remaining problems are not about streaming.</p>
+        <div class="meta">
+          <span>December 28, 2026</span>
+          <span>&middot;</span>
+          <span>6 min read</span>
+        </div>
+        <div class="meta-tags">
+          <span class="tag">t3code</span>
+          <span class="tag">theo-browne</span>
+          <span class="tag">discovery</span>
+          <span class="tag">bandwidth</span>
+          <span class="tag">mdns</span>
+        </div>
+      </header>
+
+      <div class="callout teal">
+        <span class="callout-label">What This Responds To</span>
+        <p>Theo Browne, creator of <code>t3code</code>, published a critique of his own tool: <a href="https://www.youtube.com/watch?v=8m89zd891xo" target="_blank" rel="noopener">“Everything I Hate About T3 Code”</a>. This note takes up two themes, finding your other machines and syncing over slow links, and traces them to the source at <code>bb6439df</code>. The diagnosis below is ours, drawn from the code. It does not quote the video.</p>
+      </div>
+
+      <section id="praise">
+        <h2><span class="sec-num">Section 1</span>The Hard Part Is Already Done</h2>
+        <p>A natural guess is that a tool that struggles on slow links must be careless about bytes. The source says otherwise. <span class="badge badge-yes">Source-verified</span></p>
+        <ul>
+          <li><a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/terminal/OutputProtocol.ts" target="_blank" rel="noopener"><code>OutputProtocol</code></a> sizes its terminal window to the link’s round-trip time and caps queueing at 60 ms, so a noisy build does not bury everything else.</li>
+          <li><a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/orchestration-v2/CommandOutputHub.ts" target="_blank" rel="noopener"><code>CommandOutputHub</code></a> keeps live command output out of the event log and sends it only to viewers who expanded that row.</li>
+          <li><a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/orchestration-v2/ShellStream.ts" target="_blank" rel="noopener"><code>ShellStream</code></a> picks the cheapest of three ways to catch up a returning client.</li>
+        </ul>
+        <p>Each makes a <em>single active connection</em> efficient. The remaining pain is about how many connections exist, how they are found, and what happens when one end is gone.</p>
+      </section>
+
+      <section id="discovery">
+        <h2><span class="sec-num">Section 2</span>Why Discovery Still Hurts</h2>
+        <p>There are two broad ways for one <code>t3code</code> client to learn about another machine. T3 Connect lists it through a hosted relay with an account and a tunnel per host. Otherwise you introduce the machine yourself with a pairing link, a Tailscale address or SSH.</p>
+        <p>Nothing announces itself on the local network. The code does produce a <code>&lt;host&gt;.local</code> name, but <a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/environment/RemoteOpenTargets.ts" target="_blank" rel="noopener"><code>only as a hint for opening editors</code></a>. Two machines on the same desk have no way to notice each other.</p>
+        <p>The missing piece is small. Each environment already has a durable Ed25519 key, so it has an identity worth announcing. It lacks somewhere to announce it.</p>
+      </section>
+
+      <section id="bandwidth">
+        <h2><span class="sec-num">Section 3</span>Why Slow Links Still Hurt</h2>
+        <h3>Every host costs something, even when idle</h3>
+        <p>A client signed in to T3 Connect adopts every compatible environment it lists. Each gets a live connection, configuration and shell subscriptions, and keepalives. A client on a relayed route also checks for a better one every 60 seconds. With several hosts and several devices, that background cost multiplies, and a phone on cellular pays it while you look at a single thread.</p>
+        <h3>Falling behind has a cliff</h3>
+        <p>Catching up is cheap until you cross a limit: 50 changed shell rows, 128 thread events, 1 MiB of thread replay, or one day of history. After that you get a snapshot. The snapshots are bounded and carefully trimmed, but the clients most likely to need one are those with the worst links. If the link drops again mid-transfer, the cycle can repeat.</p>
+        <h3>A closed lid is a dead end</h3>
+        <p>Only the machine that owns a thread can serve it. A peer can relay a live thread, but keeps nothing afterwards. No amount of compression retrieves data from a sleeping laptop.</p>
+      </section>
+
+      <section id="fix">
+        <h2><span class="sec-num">Section 4</span>Four PRs, in Order of Usefulness</h2>
+        <p><span class="badge badge-partial">Design target</span> None of this requires a central server, and none of it puts Rust or <code>iroh</code> in <code>t3code</code>’s core.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>PR</th><th>What changes</th><th>What you would notice</th></tr></thead>
+            <tbody>
+              <tr><td><strong>1. mDNS and digest seam</strong></td><td>Optional LAN discovery; listings read cached status before probing</td><td>Machines on the same network appear by themselves. Sleeping peers stop slowing the list</td></tr>
+              <tr><td><strong>2. Connection budget and persistent change log</strong></td><td>Idle hosts go to standby; catch-up state survives a server restart; replay limits become configurable</td><td>Less idle traffic, fewer snapshots. Works on the transports people use today</td></tr>
+              <tr><td><strong>3. Opt-in <code>iroh</code> sidecar</strong></td><td>Encrypted peer-to-peer routes and gossiped status, in a separate process</td><td>Remote access without a hosted tunnel or VPN, on native apps</td></tr>
+              <tr><td><strong>4. Preferred Anchor</strong></td><td>An always-on machine stores encrypted catch-up copies</td><td>Close the laptop and still read the thread and its diffs from your phone</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p>PRs 1 and 2 are plain TypeScript and worth doing even if nobody wants a mesh. PRs 3 and 4 are for people with several machines, and cost nothing when switched off. The <a href="../t3code-audit-and-roadmap.html#roadmap">full roadmap</a> has touch points, rollback plans, acceptance checks and a fifth PR for sandboxed agents.</p>
+      </section>
+
+      <section id="limits">
+        <h2><span class="sec-num">Section 5</span>What This Will Not Fix</h2>
+        <ul>
+          <li><strong>The web app still needs a server or relay.</strong> Browser tabs cannot hole-punch. T3 Connect remains a good answer for them.</li>
+          <li><strong>Some networks will still relay.</strong> The relay can be stateless and blind to content, but it is still a server someone runs.</li>
+          <li><strong>A sleeping laptop stays asleep.</strong> An anchor lets you read its work. Resuming means waking it or forking the checkpoint elsewhere.</li>
+          <li><strong>The savings are not measured.</strong> We read the code and did not benchmark it. The repository ships wire-report tooling, and running it for a baseline is the first step of PR 2.</li>
+        </ul>
+      </section>
+
+      <nav class="page-nav" aria-label="Page navigation">
+        <a href="../blog/rex-tailscale-autopsy.html"><span class="page-nav-dir">&larr; Previous</span><span class="page-nav-title">Field Note 01: The Server Was Fine</span></a>
+        <a class="next" href="../t3code-audit-and-roadmap.html"><span class="page-nav-dir">Next &rarr;</span><span class="page-nav-title">Deep Dive 03: The Full Audit</span></a>
+      </nav>
+
+      <footer>
+        <span>Agent Mesh Transport &middot; companion to <a href="https://deepwatrcreatur.github.io/next-gen-code-forge/" target="_blank" rel="noopener">The Workspace-Native Forge</a></span>
+        <span><a href="../index.html">Overview</a> &middot; <a href="../blog/index.html">Field Notes</a> &middot; <a href="https://github.com/deepwatrcreatur/agent-mesh-transport" target="_blank" rel="noopener">GitHub</a></span>
+      </footer>
+    </article>
+  </div>
+
+  <script src="../site.js"></script>
+</body>
+</html>

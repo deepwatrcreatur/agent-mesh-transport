@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Deep Dive 02: Three-Plane Sync &amp; Anchors — Agent Mesh Transport</title>
+  <meta name="description" content="Wire budgets for gossip digests, encrypted deltas and live streams, Preferred Anchor election, and the zero-secret MicroVM trust boundary." />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="progress-bar" id="progressBar" aria-hidden="true"></div>
+
+  <nav class="topbar" aria-label="Primary">
+    <div class="topbar-inner">
+      <a class="brand" href="./index.html">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>Agent Mesh Transport</span>
+      </a>
+      <div class="nav-links">
+        <a class="topbar-link" href="./index.html">Overview</a>
+        <a class="topbar-link" href="./transport-and-bootstrapping.html">Transport</a>
+        <a class="topbar-link current" href="./three-plane-sync-and-anchors.html" aria-current="page">Sync &amp; Anchors</a>
+        <a class="topbar-link" href="./t3code-audit-and-roadmap.html">t3code Audit</a>
+        <a class="topbar-link" href="./blog/index.html">Field Notes</a>
+      </div>
+      <div class="topbar-actions">
+        <a class="topbar-link" href="https://github.com/deepwatrcreatur/agent-mesh-transport" target="_blank" rel="noopener">GitHub</a>
+        <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle color theme">Theme</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="page-grid" id="top">
+    <aside class="toc" aria-label="Table of contents">
+      <p class="toc-title">On This Page</p>
+      <ol>
+        <li><a href="#planes">1. Three Planes</a></li>
+        <li><a href="#budgets">2. Wire Budgets</a></li>
+        <li><a href="#anchor">3. Preferred Anchor</a></li>
+        <li><a href="#microvm">4. Zero-Secret MicroVMs</a></li>
+        <li><a href="#caveats">5. Failure Modes</a></li>
+      </ol>
+      <hr class="toc-divider" />
+      <p class="toc-title">In This Volume</p>
+      <ul class="toc-companion">
+        <li><a href="./index.html">&larr; Overview</a></li>
+        <li><a href="./transport-and-bootstrapping.html">01 &middot; Transport &amp; Bootstrapping</a></li>
+        <li><a href="./t3code-audit-and-roadmap.html">03 &middot; t3code Audit &amp; Roadmap</a></li>
+        <li><a href="./blog/rex-tailscale-autopsy.html">Field Note 01 &middot; Rex + Tailscale</a></li>
+        <li><a href="./blog/theo-t3code-discovery-and-bandwidth.html">Field Note 02 &middot; t3code Discovery</a></li>
+      </ul>
+      <hr class="toc-divider" />
+      <p class="toc-title">Sibling Volume</p>
+      <ul class="toc-companion">
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/" target="_blank" rel="noopener">Workspace-Native Forge &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/scale-and-skeptics.html" target="_blank" rel="noopener">Protocols, Storage &amp; Scale &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/supply-chain-and-ci.html" target="_blank" rel="noopener">Security &amp; Supply Chain &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/blog/codespaces-and-homelab-trap.html" target="_blank" rel="noopener">The Homelab Trap &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/blog/four-layer-agent-identity-map.html" target="_blank" rel="noopener">Four-Layer Identity Map &nearr;</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header>
+        <p class="breadcrumb"><a href="./index.html">Agent Mesh Transport</a> / Deep Dive 02</p>
+        <p class="kicker">Deep Dive 02 &middot; Sync &amp; Trust</p>
+        <h1>Three-Plane Sync, Preferred Anchors, and the Zero-Secret MicroVM Boundary</h1>
+        <p class="subtitle">Separate “who is awake” from “what did I miss” from “show me now.” Then let a machine that never sleeps hold encrypted copies for those that do, and keep the agents themselves off the network.</p>
+        <div class="meta">
+          <span>December 28, 2026</span>
+          <span>&middot;</span>
+          <span>9 min read</span>
+        </div>
+        <div class="meta-tags">
+          <span class="tag">gossip</span>
+          <span class="tag">content-addressing</span>
+          <span class="tag">preferred-anchor</span>
+          <span class="tag">aead</span>
+          <span class="tag">microvm</span>
+        </div>
+      </header>
+
+      <section id="planes">
+        <h2><span class="sec-num">Section 1</span>Why Three Planes</h2>
+        <p>Multi-machine agent tools tend to open one connection per host and send everything through it: heartbeats, history, logs and keystrokes. That costs battery when nothing is happening, and lets a large replay delay a keystroke when something is.</p>
+        <figure class="diagram">
+          <svg viewBox="0 0 760 354" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="pl-t pl-d">
+            <title id="pl-t">The three planes</title>
+            <desc id="pl-d">Plane 1 gossip digests lead to Plane 2 encrypted deltas only when a thread is opened, which lead to Plane 3 live streams only while someone is watching.</desc>
+            <defs><marker id="pl" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)" /></marker></defs>
+            <rect x="16" y="16" width="728" height="82" rx="10" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2" />
+            <text x="29" y="39" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--accent)">Plane 1: gossip digests</text>
+            <text x="29" y="58" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Signed status under 500 B per node, spread over iroh-gossip</text>
+            <text x="29" y="74" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Answers: who is awake, what is their latest event, who could be an anchor?</text>
+            <line x1="380" y1="100" x2="380" y2="132" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pl)" />
+            <text x="394" y="121" font-family="var(--font-sans)" font-size="10.5" fill="var(--text-muted)">only when a client is behind and someone opens the thread</text>
+            <rect x="16" y="136" width="728" height="82" rx="10" fill="var(--accent-2-soft)" stroke="var(--accent-2)" stroke-width="1.2" />
+            <text x="29" y="159" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--accent-2)">Plane 2: lazy encrypted deltas</text>
+            <text x="29" y="178" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Content-addressed capsules: event ranges, checkpoint diffs, attachments</text>
+            <text x="29" y="194" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Served by the owning host, or by a Preferred Anchor while the owner sleeps</text>
+            <line x1="380" y1="220" x2="380" y2="252" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#pl)" />
+            <text x="394" y="241" font-family="var(--font-sans)" font-size="10.5" fill="var(--text-muted)">only while a person is watching live output</text>
+            <rect x="16" y="256" width="728" height="82" rx="10" fill="var(--surface-elevated)" stroke="var(--border-strong)" stroke-width="1.2" />
+            <text x="29" y="279" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--text)">Plane 3: direct live streams</text>
+            <text x="29" y="298" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">One QUIC stream per terminal, command or live turn, from executing host to viewer</text>
+            <text x="29" y="314" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Coalesced in bursts and windowed to the link’s measured capacity</text>
+          </svg>
+          <figcaption><strong>Each plane is entered only on demand from the one above.</strong> An idle fleet pays for Plane 1 alone.</figcaption>
+        </figure>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th></th><th>Plane 1: digests</th><th>Plane 2: deltas</th><th>Plane 3: live</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Carries</strong></td><td>Presence, watermarks, anchor fitness</td><td>Event ranges, checkpoint diffs, attachments</td><td>Terminal output, command output, live turns</td></tr>
+              <tr><td><strong>Shape</strong></td><td>Many to many</td><td>One to one, cacheable by an anchor</td><td>Strictly one to one</td></tr>
+              <tr><td><strong>Trigger</strong></td><td>Debounced state change plus slow heartbeat</td><td>A viewer opens a thread with missing events</td><td>A viewer is watching</td></tr>
+              <tr><td><strong>Transport</strong></td><td><code>iroh-gossip</code></td><td><code>iroh-blobs</code>, or HTTP blob endpoints</td><td>Dedicated QUIC streams</td></tr>
+              <tr><td><strong>If lost</strong></td><td>The next digest supersedes it</td><td>Re-request by hash</td><td>Resume from last sequence, or redraw the screen</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="budgets">
+        <h2><span class="sec-num">Section 2</span>Wire Budgets and Protocols</h2>
+        <p><span class="badge badge-partial">Design target</span> Everything in this section is a budget to design and test against, not a measurement.</p>
+        <h3>Plane 1: digests</h3>
+<pre><code>MeshDigest {              // signed by the node’s mesh key, &lt; 500 bytes
+  envId, nodeId
+  eventLogId, headSeq     // resume watermark, with a restore-safe epoch
+  threadDigestRoot        // Merkle root over per-thread heads
+  activeThreads
+  alwaysOn, anchorScore
+  timestamp
+}</code></pre>
+        <p>The idle target is under 1 KiB per minute of digest payload across a small fleet. As a worked example, six nodes sending a 500-byte heartbeat every five minutes produce 600 bytes per minute. That figure excludes QUIC keepalives and gossip’s redundant deliveries, which a real benchmark must include.</p>
+        <p>Busy nodes cost more. A digest debounced to once every five seconds is about 6 KB per minute per active node, and a one-second debounce is about 30 KB. The debounce should therefore stretch on metered links.</p>
+        <h3>Plane 2: delta capsules</h3>
+        <p>A capsule is an immutable, AEAD-encrypted chunk named by the hash of its ciphertext. It covers a thread’s event range, a Git checkpoint diff or packfile, or an attachment. A client compares its cursor with the digest watermark, asks for only the missing range, and can fetch it from whichever peer holds it. Verifying the hash detects corruption. Verifying the owner’s signature on the capsule manifest detects substitution.</p>
+        <h3>Plane 3: live streams</h3>
+        <ul>
+          <li><strong>One QUIC stream per terminal or command</strong>, so a lost packet in a build log does not hold up keystroke echo.</li>
+          <li><strong>Burst coalescing</strong> of roughly 10 to 50 ms, with single keystrokes sent at once.</li>
+          <li><strong>A window sized to the link.</strong> Track round-trip time and keep about one bandwidth-delay product in flight, so queues stay short. <code>t3code</code> already does this over WebSocket, with a window that grows to 1 MiB and at most 60 ms of link queueing (<a href="./t3code-audit-and-roadmap.html#strengths">Deep Dive 03</a>).</li>
+          <li><strong>Optional screen-state diffing</strong> in the style of <a href="https://mosh.org/" target="_blank" rel="noopener">Mosh</a> for very slow or lossy links: send the current screen rather than every byte that led to it.</li>
+        </ul>
+      </section>
+
+      <section id="anchor">
+        <h2><span class="sec-num">Section 3</span>The Preferred Anchor: Surviving a Closed Laptop Lid</h2>
+        <p>Pure peer-to-peer has an everyday hole. You finish a turn on the laptop, close the lid and open your phone. The only copy of the thread is asleep.</p>
+        <p><span class="badge badge-partial">Design target</span> Rather than add a cloud database, the fleet elects a <strong>Preferred Anchor</strong>, borrowing from controllerless Wi-Fi systems such as Ruckus Unleashed, where access points choose a master among themselves. Every node publishes its fitness in Plane 1, and every node applies the same rule:</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Factor</th><th>Signal</th><th>Why</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Always-on</strong></td><td>Rolling three-day uptime</td><td>The point is to be awake when others are not; this dominates the score</td></tr>
+              <tr><td><strong>Power and class</strong></td><td>AC power, server or desktop hardware</td><td>Spare laptop and phone batteries</td></tr>
+              <tr><td><strong>Budget</strong></td><td>Free storage, unmetered bandwidth</td><td>Capsules must fit and be cheap to serve</td></tr>
+              <tr><td><strong>Tie-breaker</strong></td><td>Lowest <code>EndpointId</code></td><td>Same inputs give the same winner, without a voting round</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p>A portable node then pushes new capsules to the anchor when a turn has settled <em>and</em> the machine is idle, or on AC power and a fast link. Uploads never compete with a live turn.</p>
+        <h3>Why this avoids CRDTs</h3>
+        <p>Only the host that owns a workspace may write to its history. The anchor stores immutable read-only copies. With a single writer there are no concurrent edits to merge. If two nodes briefly disagree about who the anchor is, because gossip has not converged, the result is a duplicate copy of the same content-addressed chunk rather than a conflict.</p>
+        <p>The anchor need not be trusted with content. If it lacks the user’s data key, it holds only ciphertext, though it can still see sizes, timing and which node uploaded.</p>
+      </section>
+
+      <section id="microvm">
+        <h2><span class="sec-num">Section 4</span>The Zero-Secret MicroVM Boundary</h2>
+        <p>A mesh that links all your machines is also a good way to spread a compromise. So the rule is strict: <strong>an untrusted agent MicroVM never joins a Layer-3 VPN and never joins the gossip ring.</strong></p>
+        <figure class="diagram">
+          <svg viewBox="0 0 760 256" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="vm-t vm-d">
+            <title id="vm-t">Zero-secret MicroVM trust boundary</title>
+            <desc id="vm-d">A human operator connects over the mesh to a trusted host supervisor that holds all keys and a credential proxy. The supervisor connects over a narrow IPC channel to an untrusted agent MicroVM that holds no keys and is on no network overlay.</desc>
+            <defs><marker id="vm" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)" /></marker></defs>
+            <rect x="16" y="70" width="190" height="120" rx="10" fill="var(--surface-elevated)" stroke="var(--border-strong)" stroke-width="1.2" />
+            <text x="29" y="93" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--text)">Human operator</text>
+            <text x="29" y="112" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Phone, laptop, desktop</text>
+            <text x="29" y="128" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Reviews verified diffs</text>
+            <text x="29" y="144" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Signs approvals with a</text>
+            <text x="29" y="160" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">device-held key</text>
+            <line x1="210" y1="130" x2="254" y2="130" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#vm)" marker-start="url(#vm)" />
+            <rect x="258" y="20" width="264" height="220" rx="10" fill="var(--accent-2-soft)" stroke="var(--accent-2)" stroke-width="1.2" />
+            <text x="271" y="43" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--accent-2)">Host supervisor (trusted)</text>
+            <text x="271" y="62" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Environment signing key</text>
+            <text x="271" y="78" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Mesh identity and gossip membership</text>
+            <text x="271" y="94" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Verifies diffs, publishes digests</text>
+            <text x="271" y="110" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Enforces human approval gates</text>
+            <text x="271" y="126" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)"></text>
+            <text x="271" y="142" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">L7 credential proxy:</text>
+            <text x="271" y="158" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">injects scoped secrets, only for</text>
+            <text x="271" y="174" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">approved destinations</text>
+            <line x1="526" y1="130" x2="570" y2="130" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#vm)" marker-start="url(#vm)" />
+            <rect x="574" y="55" width="170" height="150" rx="10" fill="var(--accent-3-soft)" stroke="var(--accent-3)" stroke-width="1.2" />
+            <text x="587" y="78" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--accent-3)">Agent MicroVM</text>
+            <text x="587" y="97" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Untrusted, disposable</text>
+            <text x="587" y="113" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Copy-on-write workspace</text>
+            <text x="587" y="129" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">No mesh key</text>
+            <text x="587" y="145" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">No VPN membership</text>
+            <text x="587" y="161" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">No raw credentials</text>
+            <text x="574" y="224" font-family="var(--font-sans)" font-size="10" fill="var(--text-faint)">vsock or narrow IPC only</text>
+            <text x="16" y="212" font-family="var(--font-sans)" font-size="10" fill="var(--text-faint)">mesh: Planes 1 to 3</text>
+          </svg>
+          <figcaption><strong>The mesh ends at the supervisor.</strong> The MicroVM is a guest of the host, never a peer of the fleet.</figcaption>
+        </figure>
+
+        <p><span class="badge badge-partial">Design target</span> The host supervisor is the only bridge. Three properties follow:</p>
+        <ul>
+          <li><strong>No lateral movement.</strong> The VM has no route to other machines and no identity they would accept.</li>
+          <li><strong>No forged status.</strong> Digests are signed by the host after it checks the workspace diff. The VM’s claims are input, not evidence.</li>
+          <li><strong>No stolen credentials.</strong> The supervisor’s Layer-7 proxy fetches scoped secrets from a vault such as Infisical and adds them only to requests for approved destinations. The VM can cause a permitted request, but never sees the key.</li>
+        </ul>
+        <p>That last point marks the limit. A compromised agent can still misuse whatever the proxy allows, such as pushing data to an approved API. Destination allowlists need method, path and rate limits too, and consequential actions still need a person. The sibling volume covers <a href="https://deepwatrcreatur.github.io/next-gen-code-forge/supply-chain-and-ci.html#five-defenses" target="_blank" rel="noopener">sandbox defenses</a> and <a href="https://deepwatrcreatur.github.io/next-gen-code-forge/blog/four-layer-agent-identity-map.html" target="_blank" rel="noopener">who owns each identity layer</a>.</p>
+      </section>
+
+      <section id="caveats">
+        <h2><span class="sec-num">Section 5</span>Failure Modes and Open Questions</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Failure</th><th>What happens</th><th>Mitigation or trade-off</th></tr></thead>
+            <tbody>
+              <tr><td>Laptop sleeps before its upload finishes</td><td>The phone sees a digest watermark newer than any available capsule</td><td>Show “newer work exists on a sleeping host”; never present stale state as current</td></tr>
+              <tr><td>No always-on node in the fleet</td><td>No useful anchor</td><td>Behaves like today: a sleeping host is unreachable</td></tr>
+              <tr><td>Anchor is lost</td><td>Cached copies vanish; owners still hold the originals</td><td>Elect the next node and re-push; optionally keep two anchors</td></tr>
+              <tr><td>Anchor score flaps</td><td>Repeated re-uploads</td><td>Add hysteresis: replace an anchor only for a clearly better one</td></tr>
+              <tr><td>Device is revoked</td><td>It may keep data it already decrypted, and the old data key</td><td>Rotate the data key; old capsules cannot be un-read</td></tr>
+              <tr><td>Workspace is needed while its owner sleeps</td><td>Reading works, resuming does not</td><td>Wake the owner, or fork the checkpoint onto another node as a new history</td></tr>
+              <tr><td>Supervisor is compromised</td><td>The boundary is gone</td><td>Keep it small and auditable; this design does not defend against a hostile host</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p>Two questions remain open: how the data key reaches a new device without passing through the anchor in the clear, and how long an anchor should keep capsules after a thread is archived. Both need answers before implementation.</p>
+      </section>
+
+      <nav class="page-nav" aria-label="Page navigation">
+        <a href="./transport-and-bootstrapping.html"><span class="page-nav-dir">&larr; Previous</span><span class="page-nav-title">Deep Dive 01: Transport &amp; Bootstrapping</span></a>
+        <a class="next" href="./t3code-audit-and-roadmap.html"><span class="page-nav-dir">Next &rarr;</span><span class="page-nav-title">Deep Dive 03: t3code Audit &amp; Roadmap</span></a>
+      </nav>
+
+      <footer>
+        <span>Agent Mesh Transport &middot; companion to <a href="https://deepwatrcreatur.github.io/next-gen-code-forge/" target="_blank" rel="noopener">The Workspace-Native Forge</a></span>
+        <span><a href="./index.html">Overview</a> &middot; <a href="./blog/index.html">Field Notes</a> &middot; <a href="https://github.com/deepwatrcreatur/agent-mesh-transport" target="_blank" rel="noopener">GitHub</a></span>
+      </footer>
+    </article>
+  </div>
+
+  <script src="./site.js"></script>
+</body>
+</html>

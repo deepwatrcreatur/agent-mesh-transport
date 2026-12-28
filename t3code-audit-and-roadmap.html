@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Deep Dive 03: t3code Audit &amp; Roadmap — Agent Mesh Transport</title>
+  <meta name="description" content="A source audit of pingdotgg/t3code at bb6439df: what it does well, six discovery and bandwidth bottlenecks, and five opt-in PRs." />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="progress-bar" id="progressBar" aria-hidden="true"></div>
+
+  <nav class="topbar" aria-label="Primary">
+    <div class="topbar-inner">
+      <a class="brand" href="./index.html">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>Agent Mesh Transport</span>
+      </a>
+      <div class="nav-links">
+        <a class="topbar-link" href="./index.html">Overview</a>
+        <a class="topbar-link" href="./transport-and-bootstrapping.html">Transport</a>
+        <a class="topbar-link" href="./three-plane-sync-and-anchors.html">Sync &amp; Anchors</a>
+        <a class="topbar-link current" href="./t3code-audit-and-roadmap.html" aria-current="page">t3code Audit</a>
+        <a class="topbar-link" href="./blog/index.html">Field Notes</a>
+      </div>
+      <div class="topbar-actions">
+        <a class="topbar-link" href="https://github.com/deepwatrcreatur/agent-mesh-transport" target="_blank" rel="noopener">GitHub</a>
+        <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle color theme">Theme</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="page-grid" id="top">
+    <aside class="toc" aria-label="Table of contents">
+      <p class="toc-title">On This Page</p>
+      <ol>
+        <li><a href="#summary">1. Summary</a></li>
+        <li><a href="#strengths">2. What Is Already Excellent</a></li>
+        <li><a href="#bottlenecks">3. Six Bottlenecks</a></li>
+        <li><a href="#gaps">4. Gap Analysis</a></li>
+        <li><a href="#architecture">5. Clean Seams</a></li>
+        <li><a href="#roadmap">6. Five PRs</a></li>
+        <li><a href="#caveats">7. Limits of This Audit</a></li>
+      </ol>
+      <hr class="toc-divider" />
+      <p class="toc-title">In This Volume</p>
+      <ul class="toc-companion">
+        <li><a href="./index.html">&larr; Overview</a></li>
+        <li><a href="./transport-and-bootstrapping.html">01 &middot; Transport &amp; Bootstrapping</a></li>
+        <li><a href="./three-plane-sync-and-anchors.html">02 &middot; Three-Plane Sync &amp; Anchors</a></li>
+        <li><a href="./blog/rex-tailscale-autopsy.html">Field Note 01 &middot; Rex + Tailscale</a></li>
+        <li><a href="./blog/theo-t3code-discovery-and-bandwidth.html">Field Note 02 &middot; t3code Discovery</a></li>
+      </ul>
+      <hr class="toc-divider" />
+      <p class="toc-title">Sibling Volume</p>
+      <ul class="toc-companion">
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/" target="_blank" rel="noopener">Workspace-Native Forge &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/scale-and-skeptics.html" target="_blank" rel="noopener">Protocols, Storage &amp; Scale &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/supply-chain-and-ci.html" target="_blank" rel="noopener">Security &amp; Supply Chain &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/blog/codespaces-and-homelab-trap.html" target="_blank" rel="noopener">The Homelab Trap &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/blog/four-layer-agent-identity-map.html" target="_blank" rel="noopener">Four-Layer Identity Map &nearr;</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header>
+        <p class="breadcrumb"><a href="./index.html">Agent Mesh Transport</a> / Deep Dive 03</p>
+        <p class="kicker">Deep Dive 03 &middot; Source Audit</p>
+        <h1>Auditing t3code: Strong Streams, Missing Discovery, and Five Opt-In PRs</h1>
+        <p class="subtitle">A close reading of <code>pingdotgg/t3code</code>: what its wire engineering already gets right, the six places where multi-machine use still hurts, and an upstream-friendly path that changes nothing for users who do not opt in.</p>
+        <div class="meta">
+          <span>December 28, 2026</span>
+          <span>&middot;</span>
+          <span>12 min read</span>
+        </div>
+        <div class="meta-tags">
+          <span class="tag">t3code</span>
+          <span class="tag">source-audit</span>
+          <span class="tag">effect-ts</span>
+          <span class="tag">sqlite</span>
+          <span class="tag">roadmap</span>
+        </div>
+      </header>
+
+      <div class="callout amber">
+        <span class="callout-label">Audit Baseline</span>
+        <p>Audited at <a href="https://github.com/pingdotgg/t3code/commit/bb6439df0ee26056011461b015ae968bbb485045" target="_blank" rel="noopener"><code>bb6439df0ee26056011461b015ae968bbb485045</code></a>. The constants quoted here were checked against that commit before publication. This is independent work, not affiliated with the <code>t3code</code> team.</p>
+      </div>
+
+      <section id="summary">
+        <h2><span class="sec-num">Section 1</span>What the Audit Found</h2>
+        <p><code>t3code</code> is an open-source multi-surface client and server for coding agents. We read its source to see how a three-plane mesh would fit. The result was more flattering than expected:</p>
+        <ul>
+          <li><strong>Plane 3 is largely solved.</strong> Live streaming is coalesced, windowed and backpressured with real care.</li>
+          <li><strong>Plane 2 is half built.</strong> Lazy bounded sync exists, but only from the owning host. No other machine can serve a sleeping laptop’s history.</li>
+          <li><strong>Plane 1 is missing.</strong> There is no serverless discovery and no compact status exchange between nodes.</li>
+        </ul>
+        <p>So the roadmap adds a small number of seams around the existing engine and leaves the engine alone. The full audit is available as <a href="./docs/t3code-audit-and-roadmap.md">raw Markdown</a> for coding agents.</p>
+      </section>
+
+      <section id="strengths">
+        <h2><span class="sec-num">Section 2</span>Credit Where It Is Due</h2>
+        <p><span class="badge badge-yes">Source-verified</span> These are not generic best practices. Each is a considered answer to a specific problem.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Mechanism</th><th>What it does</th><th>Where</th></tr></thead>
+            <tbody>
+              <tr><td>Event log with epochs</td><td>SQLite WAL database (<code>statev2.sqlite</code>). Cursors pair a sequence with an <code>eventLogId</code>, so restoring a backup cannot silently corrupt a client</td><td><a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/persistence/OrchestrationEventStore.ts" target="_blank" rel="noopener"><code>OrchestrationEventStore.ts</code></a></td></tr>
+              <tr><td>Three-way shell resume</td><td>Chooses between changed rows, event replay and a snapshot, whichever suits the gap</td><td><a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/orchestration-v2/ShellStream.ts" target="_blank" rel="noopener"><code>ShellStream.ts</code></a></td></tr>
+              <tr><td>Live event coalescing</td><td>Merges streaming updates per entity in a 50 ms window</td><td><a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/orchestration-v2/ThreadLiveEventCoalescer.ts" target="_blank" rel="noopener"><code>ThreadLiveEventCoalescer.ts</code></a></td></tr>
+              <tr><td>Out-of-band command output</td><td>Live stdout bypasses the event log and goes only to viewers who expand the row; 100 ms frames</td><td><a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/orchestration-v2/CommandOutputHub.ts" target="_blank" rel="noopener"><code>CommandOutputHub.ts</code></a></td></tr>
+              <tr><td>Adaptive terminal window</td><td>A byte window from 64 KiB to 1 MiB that follows round-trip time, capped at 60 ms of link queueing</td><td><a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/terminal/OutputProtocol.ts" target="_blank" rel="noopener"><code>OutputProtocol.ts</code></a></td></tr>
+              <tr><td>Per-environment identity</td><td>Every environment already has a durable Ed25519 key</td><td><a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/cloud/environmentKeys.ts" target="_blank" rel="noopener"><code>environmentKeys.ts</code></a></td></tr>
+              <tr><td>Proof-of-possession sessions</td><td>Client tokens are bound to an ES256 key with DPoP</td><td><a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/auth/dpop.ts" target="_blank" rel="noopener"><code>dpop.ts</code></a></td></tr>
+              <tr><td>Always-on classifier</td><td>Five-minute reachability slots over three days; 22 hours in two of three days counts as always on</td><td><a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/cloud/alwaysOn.ts" target="_blank" rel="noopener"><code>alwaysOn.ts</code></a></td></tr>
+              <tr><td>Rust sidecar precedent</td><td>A native binary that is located, spawned and bundled without N-API coupling</td><td><a href="https://github.com/pingdotgg/t3code/tree/bb6439df0ee26056011461b015ae968bbb485045/native/resource-monitor" target="_blank" rel="noopener"><code>native/resource-monitor</code></a></td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p>Three of these matter most here. A mesh needs a node identity, an anchor score and a way to ship a Rust transport. <code>t3code</code> has a starting point for each.</p>
+      </section>
+
+      <section id="bottlenecks">
+        <h2><span class="sec-num">Section 3</span>Six Bottlenecks, With File Paths</h2>
+        <p><span class="badge badge-yes">Source-verified</span> The file paths and constants are from the audited commit. The impact column is our reading of the code, not a benchmark.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Bottleneck</th><th>In the code</th><th>Impact</th></tr></thead>
+            <tbody>
+              <tr><td><strong>1. No serverless discovery</strong></td><td><a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/packages/client-runtime/src/relay/discovery.ts" target="_blank" rel="noopener"><code>relay/discovery.ts</code></a> lists environments from T3 Connect. <a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/environment/RemoteOpenTargets.ts" target="_blank" rel="noopener"><code>RemoteOpenTargets.ts</code></a> only formats a <code>&lt;host&gt;.local</code> hint</td><td>Without T3 Connect, users paste pairing links or set up Tailscale or SSH. Nothing advertises or browses over mDNS</td></tr>
+              <tr><td><strong>2. Clients &times; hosts sockets</strong></td><td><a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/packages/client-runtime/src/connection/layer.ts" target="_blank" rel="noopener"><code>connection/layer.ts</code></a> adopts every compatible environment. <a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/packages/client-runtime/src/connection/supervisor.ts" target="_blank" rel="noopener"><code>supervisor.ts</code></a> checks for better routes every 60 s. <a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/peer/PeerLinks.ts" target="_blank" rel="noopener"><code>PeerLinks.ts</code></a> probes peers with a 3 s timeout when listing</td><td>Idle connections, subscriptions and probes grow with every host you add</td></tr>
+              <tr><td><strong>3. Sleeping-laptop blackout</strong></td><td><a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/peer/PeerThreadRelay.ts" target="_blank" rel="noopener"><code>PeerThreadRelay.ts</code></a> holds nothing once the client stops listening</td><td>A sleeping host’s threads, checkpoints and diffs cannot be read from elsewhere</td></tr>
+              <tr><td><strong>4. Replay cliffs</strong></td><td>Event retention: 1 day (<a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/orchestration-v2/ProjectionMaintenance.ts" target="_blank" rel="noopener"><code>ProjectionMaintenance.ts</code></a>). Shell: 50 rows, 1,000 events or 8 MiB. Thread: 128 events or 1 MiB (<a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/orchestration-v2/ThreadStream.ts" target="_blank" rel="noopener"><code>ThreadStream.ts</code></a>). <a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/orchestration-v2/ShellChangeLog.ts" target="_blank" rel="noopener"><code>ShellChangeLog.ts</code></a> lives in memory</td><td>Past any limit, or after some server restarts, a client falls back to a bounded snapshot, which is worst on the slow links that caused the gap</td></tr>
+              <tr><td><strong>5. Single-stream transport</strong></td><td>One WebSocket per environment (<a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/server.ts" target="_blank" rel="noopener"><code>server.ts</code></a>); plain HTTP on direct LAN routes (<a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/environment/DirectEndpoints.ts" target="_blank" rel="noopener"><code>DirectEndpoints.ts</code></a>)</td><td>TCP head-of-line blocking across channels. Remote access without a VPN or SSH needs a hosted tunnel</td></tr>
+              <tr><td><strong>6. No shared blob addressing</strong></td><td><a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/checkpointing/CheckpointStore.ts" target="_blank" rel="noopener"><code>CheckpointStore.ts</code></a> uses local hidden Git refs; <a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/attachmentStore.ts" target="_blank" rel="noopener"><code>attachmentStore.ts</code></a> uses a local directory</td><td>Peers cannot fetch or cache a checkpoint by hash</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="gaps">
+        <h2><span class="sec-num">Section 4</span>Gap Analysis</h2>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Pillar</th><th>Exists today</th><th>To build</th></tr></thead>
+            <tbody>
+              <tr><td><strong>Identity and transport</strong></td><td>Ed25519 environment keys, DPoP, device approval, LAN / Tailscale / SSH adapters</td><td>QUIC endpoint with a domain-separated mesh key; root-signed device certificates; mDNS and WAN lookup; browser bridge</td></tr>
+              <tr><td><strong>Plane 1</strong></td><td>Digests, watermarks, always-on classifier, host telemetry</td><td>Signed <code>MeshDigest</code>; fleet-scoped gossip; membership table that replaces probing</td></tr>
+              <tr><td><strong>Plane 2</strong></td><td>Bounded lazy threads, history paging, content-hashed attachments, weighted host selection</td><td>Encrypted capsules; anchor election; background push while idle</td></tr>
+              <tr><td><strong>Plane 3</strong></td><td>Coalescing, adaptive windows, backpressure</td><td>One QUIC stream per channel; optional screen-state diffing (<code>native/libghostty-vt</code> is already vendored)</td></tr>
+              <tr><td><strong>Agent isolation</strong></td><td><code>linkOrigin</code> fencing, mode ceilings, human approvals, hook digest checks</td><td>MicroVM bridge with host-held keys and an outbound credential proxy</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <p><strong>One key-handling rule:</strong> do not reuse the environment signing key directly for QUIC. Derive a separate mesh key from its own persisted seed and have the environment key sign it, so signatures made for one protocol can never be valid in the other.</p>
+      </section>
+
+      <section id="architecture">
+        <h2><span class="sec-num">Section 5</span>Architecture: Four Seams, No-Op by Default</h2>
+        <p>The project’s <a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/AGENTS.md" target="_blank" rel="noopener"><code>AGENTS.md</code></a> asks contributors to “fight for the smallest model that makes the correct behavior unsurprising,” and says that “complexity belongs at the adapter boundary.” The proposal takes that literally.</p>
+        <figure class="diagram">
+          <svg viewBox="0 0 760 472" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="au-t au-d">
+            <title id="au-t">Pluggable mesh architecture for t3code</title>
+            <desc id="au-d">Core t3code depends only on four service interfaces with no-op defaults. Optional packages provide implementations. Existing LAN, Tailscale, SSH and T3 Connect routes stay unchanged.</desc>
+            <defs><marker id="au" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)" /></marker></defs>
+            <rect x="16" y="16" width="728" height="86" rx="10" fill="var(--surface-elevated)" stroke="var(--border-strong)" stroke-width="1.2" />
+            <text x="29" y="39" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--text)">Core t3code: pure TypeScript, no Rust or iroh dependency</text>
+            <text x="29" y="58" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">packages/contracts   &middot;   apps/server   &middot;   packages/client-runtime</text>
+            <text x="29" y="74" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Clients: web, desktop, mobile, mobile-nitro</text>
+            <line x1="99" y1="104" x2="99" y2="134" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#au)" />
+            <line x1="287" y1="104" x2="287" y2="134" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#au)" />
+            <line x1="473" y1="104" x2="473" y2="134" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#au)" />
+            <line x1="661" y1="104" x2="661" y2="134" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#au)" />
+            <rect x="16" y="138" width="166" height="74" rx="10" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2" />
+            <text x="29" y="161" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--accent)">Discovery</text>
+            <text x="29" y="180" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">PeerDiscoveryProvider</text>
+            <rect x="204" y="138" width="166" height="74" rx="10" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2" />
+            <text x="217" y="161" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--accent)">Digests</text>
+            <text x="217" y="180" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">PeerDigestBus</text>
+            <rect x="390" y="138" width="166" height="74" rx="10" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2" />
+            <text x="403" y="161" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--accent)">Anchor</text>
+            <text x="403" y="180" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">AnchorSyncStore</text>
+            <rect x="578" y="138" width="166" height="74" rx="10" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2" />
+            <text x="591" y="161" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--accent)">Sandbox</text>
+            <text x="591" y="180" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">SandboxApprovalBridge</text>
+            <text x="380" y="232" font-family="var(--font-sans)" font-size="10.5" text-anchor="middle" fill="var(--text-faint)">Effect Context.Service seams, each with a default no-op layer</text>
+            <line x1="99" y1="276" x2="99" y2="242" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#au)" stroke-dasharray="5 4" />
+            <line x1="287" y1="276" x2="287" y2="242" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#au)" stroke-dasharray="5 4" />
+            <line x1="473" y1="276" x2="473" y2="242" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#au)" stroke-dasharray="5 4" />
+            <line x1="661" y1="276" x2="661" y2="242" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#au)" stroke-dasharray="5 4" />
+            <rect x="16" y="280" width="354" height="90" rx="10" fill="var(--accent-2-soft)" stroke="var(--accent-2)" stroke-width="1.2" />
+            <text x="29" y="303" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--accent-2)">Opt-in: discovery and transport</text>
+            <text x="29" y="322" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">packages/discovery-lan: mDNS, pure TS</text>
+            <text x="29" y="338" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">packages/mesh-iroh + native/mesh-transport:</text>
+            <text x="29" y="354" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Rust sidecar, spawned only when enabled</text>
+            <rect x="390" y="280" width="166" height="90" rx="10" fill="var(--accent-2-soft)" stroke="var(--accent-2)" stroke-width="1.2" />
+            <text x="403" y="303" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--accent-2)">Opt-in: anchor</text>
+            <text x="403" y="322" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">packages/anchor-sync</text>
+            <text x="403" y="338" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">election and</text>
+            <text x="403" y="354" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">encrypted store</text>
+            <rect x="578" y="280" width="166" height="90" rx="10" fill="var(--accent-2-soft)" stroke="var(--accent-2)" stroke-width="1.2" />
+            <text x="591" y="303" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--accent-2)">Opt-in: VM</text>
+            <text x="591" y="322" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">packages/</text>
+            <text x="591" y="338" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">sandbox-bridge</text>
+            <text x="591" y="354" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">host supervisor</text>
+            <rect x="16" y="390" width="728" height="66" rx="10" fill="var(--surface-elevated)" stroke="var(--border-strong)" stroke-width="1.2" />
+            <text x="29" y="413" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--text)">Existing routes, unchanged and always available</text>
+            <text x="29" y="432" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Direct LAN   &middot;   packages/tailscale   &middot;   packages/ssh   &middot;   infra/relay (T3 Connect)</text>
+          </svg>
+          <figcaption><strong>Core depends on interfaces, never on a transport.</strong> Dashed arrows are opt-in layers. With none installed, behavior is the same as today.</figcaption>
+        </figure>
+
+        <p>Users on one machine or on T3 Connect would see no sidecar, background traffic or changed route. Browser clients keep their existing routes, and could read digests and anchor copies through a local or always-on server.</p>
+      </section>
+
+      <section id="roadmap">
+        <h2><span class="sec-num">Section 6</span>Five Independently Useful PRs</h2>
+        <p><span class="badge badge-partial">Design target</span> This is our proposal. It has not been submitted to, or endorsed by, the <code>t3code</code> maintainers. Each PR is meant to stand alone if the next is never merged.</p>
+        <h3>PR 1: Discovery and digest seams, plus optional LAN mDNS</h3>
+        <p>Lets listings use cached digests instead of probing sleeping peers, and gives LAN users zero-config discovery. Pure TypeScript.</p>
+        <ul>
+          <li><strong>Touches in core:</strong> new <code>peerDiscovery.ts</code> contract; <code>PeerDiscoveryProvider</code> and <code>PeerDigestBus</code> services with no-op layers; <code>PeerLinks.ts</code> consults cached digests before probing.</li>
+          <li><strong>New code:</strong> <code>packages/discovery-lan</code>, behind an explicit flag and suppressed on cloud VMs.</li>
+          <li><strong>Non-goals and rollback:</strong> no WAN traversal, no replication, no change to pairing or auth. Turning the flag off restores current behavior.</li>
+          <li><strong>Accept when:</strong> <code>vp test run apps/server/src/peer/PeerLinks.test.ts packages/discovery-lan/</code> shows that a cached digest skips the probe, the no-op layer passes existing tests, and two instances find each other; <code>vp run check:changed</code> is clean.</li>
+        </ul>
+        <h3>PR 2: Slow-link resilience and connection budgeting</h3>
+        <p>Helps every existing transport, with no new protocol or binary. <strong>If only one PR lands, this may be the one users notice most.</strong></p>
+        <ul>
+          <li><strong>Touches in core:</strong> lazy standby for idle environments in <code>layer.ts</code> and <code>supervisor.ts</code>; persisted change watermarks for <code>ShellChangeLog.ts</code>; configurable replay budgets; a delta check before snapshot fallback in <code>ThreadStream.ts</code>.</li>
+          <li><strong>New code:</strong> none.</li>
+          <li><strong>Non-goals and rollback:</strong> no breaking wire changes. New resume hints are negotiated by capability, with the current behavior as fallback.</li>
+          <li><strong>Accept when:</strong> <code>vp run report:wire run --out /tmp/wire-pr2.json</code>, then <code>vp run report:wire compare &lt;baseline&gt; /tmp/wire-pr2.json</code>, show less traffic across reconnects, restarts and idle multi-host sessions; the transfer-budget and wire-efficiency suites pass.</li>
+        </ul>
+        <h3>PR 3: Opt-in <code>iroh</code> transport and Plane 1 gossip</h3>
+        <p>Adds encrypted peer-to-peer connectivity without Clerk, <code>cloudflared</code> or a VPN.</p>
+        <ul>
+          <li><strong>Touches in core:</strong> <code>meshSync.ts</code> contract; a <code>"mesh"</code> route kind in <code>model.ts</code> and <code>routes.ts</code>; layer registration only when enabled and the binary is present.</li>
+          <li><strong>New code:</strong> <code>native/mesh-transport</code> (Rust, packaged like <code>resource-monitor</code>) and <code>packages/mesh-iroh</code>, talking over local IPC.</li>
+          <li><strong>Non-goals and rollback:</strong> core builds never need <code>cargo</code>. A missing binary logs a diagnostic and falls back to no-op. Existing routes are untouched.</li>
+          <li><strong>Accept when:</strong> <code>cargo test --locked --manifest-path native/mesh-transport/Cargo.toml</code> and <code>vp test run packages/mesh-iroh/</code> prove two-node discovery, rejection of invalid certificates, and idle gossip under 1 KiB per minute.</li>
+        </ul>
+        <h3>PR 4: Preferred Anchor and encrypted delta sync</h3>
+        <p>Makes a sleeping laptop’s recent threads, checkpoints and diffs readable.</p>
+        <ul>
+          <li><strong>Touches in core:</strong> <code>PeerThreadRelay.ts</code> asks <code>AnchorSyncStore</code> when the owner is unreachable; <code>EffectWorker.ts</code> signals when a turn settles.</li>
+          <li><strong>New code:</strong> <code>packages/anchor-sync</code>: election and encrypted capsules, over <code>iroh-blobs</code> or HTTP.</li>
+          <li><strong>Non-goals and rollback:</strong> read-only catch-up. Execution stays with the owning host. Disabling it returns to “unreachable,” with no schema impact.</li>
+          <li><strong>Accept when:</strong> <code>vp test run packages/anchor-sync/</code> verifies deterministic election, that an anchor without the data key cannot decrypt, exact missing-range delivery with the owner offline, and zero uploads during active turns.</li>
+        </ul>
+        <h3>PR 5: MicroVM sandbox bridge</h3>
+        <p>Gives autonomous agents an auditable privilege boundary.</p>
+        <ul>
+          <li><strong>Touches in core:</strong> <code>sandboxBridge.ts</code> contract; <code>linkOrigin.ts</code> and <code>TaskFolders.ts</code> accept a host-supervised sandbox principal.</li>
+          <li><strong>New code:</strong> <code>packages/sandbox-bridge</code>: the host supervisor, approval gates and outbound credential proxy.</li>
+          <li><strong>Non-goals and rollback:</strong> no required hypervisor. No effect on ordinary local providers.</li>
+          <li><strong>Accept when:</strong> <code>vp test run packages/sandbox-bridge/</code> proves the sandbox receives no mesh keys or raw credentials, forged digests and unapproved pushes are rejected, and the approved diff hash matches <code>CheckpointStore</code>.</li>
+        </ul>
+      </section>
+
+      <section id="caveats">
+        <h2><span class="sec-num">Section 7</span>Limits of This Audit</h2>
+        <ul>
+          <li><strong>It is a snapshot.</strong> <code>t3code</code> moves quickly. Line numbers and constants apply to <code>bb6439df</code> and may already be out of date.</li>
+          <li><strong>It is a code reading.</strong> We did not run the wire benchmarks, so we do not say how many bytes any PR would save. PR 2 starts by recording that baseline.</li>
+          <li><strong>Limits can be deliberate.</strong> One-day retention and small replay caps keep the database and server memory bounded. Relaxing them has a cost, which is why they become settings and not simply larger numbers.</li>
+          <li><strong>A mesh adds operational surface.</strong> A sidecar, a root key and a gossip ring are justified for people with several machines. For one machine they are not, hence the no-op default.</li>
+        </ul>
+        <p>For the narrative version, read <a href="./blog/theo-t3code-discovery-and-bandwidth.html">Field Note 02</a>.</p>
+      </section>
+
+      <nav class="page-nav" aria-label="Page navigation">
+        <a href="./three-plane-sync-and-anchors.html"><span class="page-nav-dir">&larr; Previous</span><span class="page-nav-title">Deep Dive 02: Three-Plane Sync &amp; Anchors</span></a>
+        <a class="next" href="./blog/index.html"><span class="page-nav-dir">Next &rarr;</span><span class="page-nav-title">Field Notes</span></a>
+      </nav>
+
+      <footer>
+        <span>Agent Mesh Transport &middot; companion to <a href="https://deepwatrcreatur.github.io/next-gen-code-forge/" target="_blank" rel="noopener">The Workspace-Native Forge</a></span>
+        <span><a href="./index.html">Overview</a> &middot; <a href="./blog/index.html">Field Notes</a> &middot; <a href="https://github.com/deepwatrcreatur/agent-mesh-transport" target="_blank" rel="noopener">GitHub</a></span>
+      </footer>
+    </article>
+  </div>
+
+  <script src="./site.js"></script>
+</body>
+</html>

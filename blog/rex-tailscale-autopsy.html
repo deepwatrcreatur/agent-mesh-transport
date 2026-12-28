@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Field Note 01: The Server Was Fine — Rex + Tailscale Autopsy</title>
+  <meta name="description" content="A live homelab autopsy of dropped remote terminals, and five structural flaws in coupling an interactive app to a VPN." />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <div class="progress-bar" id="progressBar" aria-hidden="true"></div>
+
+  <nav class="topbar" aria-label="Primary">
+    <div class="topbar-inner">
+      <a class="brand" href="../index.html">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>Agent Mesh Transport</span>
+      </a>
+      <div class="nav-links">
+        <a class="topbar-link" href="../index.html">Overview</a>
+        <a class="topbar-link" href="../transport-and-bootstrapping.html">Transport</a>
+        <a class="topbar-link" href="../three-plane-sync-and-anchors.html">Sync &amp; Anchors</a>
+        <a class="topbar-link" href="../t3code-audit-and-roadmap.html">t3code Audit</a>
+        <a class="topbar-link current" href="../blog/index.html">Field Notes</a>
+      </div>
+      <div class="topbar-actions">
+        <a class="topbar-link" href="https://github.com/deepwatrcreatur/agent-mesh-transport" target="_blank" rel="noopener">GitHub</a>
+        <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle color theme">Theme</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="page-grid" id="top">
+    <aside class="toc" aria-label="Table of contents">
+      <p class="toc-title">On This Page</p>
+      <ol>
+        <li><a href="#scene">1. The Wrong Suspect</a></li>
+        <li><a href="#causes">2. Three Client-Side Failures</a></li>
+        <li><a href="#flaws">3. Five Structural Flaws</a></li>
+        <li><a href="#fixes">4. Mitigation and Target</a></li>
+      </ol>
+      <hr class="toc-divider" />
+      <p class="toc-title">In This Volume</p>
+      <ul class="toc-companion">
+        <li><a href="../index.html">&larr; Overview</a></li>
+        <li><a href="../transport-and-bootstrapping.html">01 &middot; Transport &amp; Bootstrapping</a></li>
+        <li><a href="../three-plane-sync-and-anchors.html">02 &middot; Three-Plane Sync &amp; Anchors</a></li>
+        <li><a href="../t3code-audit-and-roadmap.html">03 &middot; t3code Audit &amp; Roadmap</a></li>
+        <li><a href="../blog/theo-t3code-discovery-and-bandwidth.html">Field Note 02 &middot; t3code Discovery</a></li>
+      </ul>
+      <hr class="toc-divider" />
+      <p class="toc-title">Sibling Volume</p>
+      <ul class="toc-companion">
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/" target="_blank" rel="noopener">Workspace-Native Forge &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/scale-and-skeptics.html" target="_blank" rel="noopener">Protocols, Storage &amp; Scale &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/supply-chain-and-ci.html" target="_blank" rel="noopener">Security &amp; Supply Chain &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/blog/codespaces-and-homelab-trap.html" target="_blank" rel="noopener">The Homelab Trap &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/blog/four-layer-agent-identity-map.html" target="_blank" rel="noopener">Four-Layer Identity Map &nearr;</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header>
+        <p class="breadcrumb"><a href="../index.html">Agent Mesh Transport</a> / <a href="./index.html">Field Notes</a> / 01</p>
+        <p class="kicker">Field Note 01 &middot; Incident Autopsy</p>
+        <h1>The Server Was Fine: Autopsy of a Rex + Tailscale Outage</h1>
+        <p class="subtitle">Remote terminals kept dropping, and everything pointed at the server. It was answering in 31 microseconds. The real causes were a restless tablet, a workstation with two network cables, and one symlink.</p>
+        <div class="meta">
+          <span>December 28, 2026</span>
+          <span>&middot;</span>
+          <span>8 min read</span>
+        </div>
+        <div class="meta-tags">
+          <span class="tag">rex</span>
+          <span class="tag">tailscale</span>
+          <span class="tag">wireguard</span>
+          <span class="tag">ipv6-slaac</span>
+          <span class="tag">nix-darwin</span>
+        </div>
+      </header>
+
+      <div class="callout amber">
+        <span class="callout-label">About the Evidence</span>
+        <p>This is one incident in one homelab, inspected live on December 28, 2026. Counts, timings and error strings are as observed. Hostnames, addresses and domains have been removed or replaced with documentation examples.</p>
+      </div>
+
+      <section id="scene">
+        <h2><span class="sec-num">Section 1</span>The Wrong Suspect</h2>
+        <p>Remote terminal sessions to a home server were stalling and dropping, from both a tablet and an Intel Mac workstation. The server runs Rex 1.0.1, a multi-device terminal, reached through Tailscale. A migration to a different VPN overlay had just been written up, so the obvious suspects were the server and the new network.</p>
+        <p>Both were innocent. The new overlay had not been deployed yet. On the server, the VPN daemon and all the Rex services were running, the TLS certificate was valid for another two months, and a local end-to-end round trip took <strong>31 microseconds</strong>. There were no crashes, memory kills or stalled sockets.</p>
+        <p>“It broke right after we planned a change” is a strong story, and this time it was only a story. The faults were on the client side, and there were several.</p>
+      </section>
+
+      <section id="causes">
+        <h2><span class="sec-num">Section 2</span>Three Client-Side Failures</h2>
+        <h3>The tablet that could not settle on an address</h3>
+        <p><span class="badge badge-yes">Observed</span> Just before it disappeared, the tablet’s VPN endpoint changed <strong>four times in one second</strong>. It moved between a private IPv4 address and two IPv6 privacy addresses in the same /64, in this pattern:</p>
+<pre><code>10.10.x.x:41641
+[2001:db8:0:1:&lt;privacy-a&gt;]:41641
+[2001:db8:0:1:&lt;privacy-b&gt;]:41641</code></pre>
+        <p>Right afterwards, the server’s VPN daemon logged this:</p>
+<pre><code>netstack: decrementing connsInFlightByClient[100.x.y.z]
+because the packet was not handled</code></pre>
+        <p>Every VPN node associated with the tablet was offline by then. Plain SSH over the local network was no better: it dropped every two to seven minutes until the tablet stopped answering pings. That points below the VPN, most likely to iOS sleep and Wi-Fi power management, though we did not isolate which.</p>
+        <h3>The workstation with one cable too many</h3>
+        <p><span class="badge badge-yes">Observed</span> The workstation had a 10-gigabit and a 1-gigabit network card, both plugged into the same network. That gave it duplicate default routes and seven IPv6 addresses. In under two hours the VPN switched its direct path <strong>41 times</strong>: 18 to the first card’s IPv4 address, 17 to IPv6 and 6 to the second card. Traffic could leave over IPv4 and return over IPv6.</p>
+        <p>The fix is to unplug or disable the slower card.</p>
+        <h3>The symlink that broke DNS</h3>
+        <p><span class="badge badge-yes">Observed</span> On the Intel Macs, nix-darwin’s Tailscale module created <code>/etc/resolver/ts.net</code> as a chain of symlinks ending in <code>/nix/store</code>. Recent Tailscale builds open that directory with Go’s <code>os.OpenRoot</code>, added in Go 1.24 to stop paths escaping a directory. A symlink out to the Nix store is such an escape, so DNS setup failed:</p>
+<pre><code>openat ts.net: path escapes from parent</code></pre>
+        <p>Both sides behave reasonably on their own. The fix is to stop generating the symlink on those machines and let <code>tailscaled</code> write an ordinary file.</p>
+      </section>
+
+      <section id="flaws">
+        <h2><span class="sec-num">Section 3</span>Five Structural Flaws</h2>
+        <p>Fixing a cable and a symlink clears the incident. It does not explain why small client-side faults could take down a terminal in the first place. The reason is how closely the app is tied to the VPN. These notes describe Rex 1.0.1 as we inspected it. Later versions may differ, and much of this applies to any tool built the same way.</p>
+        <h3>1. Three overlapping modes, and a crowd of ghost nodes</h3>
+        <p>Rex can use Tailscale through an embedded <code>tsnet</code> node, a tailnet listener or <code>tailscale serve</code>, and its Apple clients ship another helper. Each embedded node has its own key, relay state, DNS name and expiry. <span class="badge badge-yes">Observed</span> About seven devices had become <strong>13 tailnet nodes</strong>. Any of them could go stale while the operating system’s own VPN looked healthy.</p>
+        <h3>2. Login depends on asking the VPN who is calling</h3>
+        <p>Rex identifies callers by local Unix credentials, by SSH, or by asking <code>tailscaled</code> who owns an address. Its plain HTTP listener works only with <code>--allow-anonymous</code>. We found no native option for mTLS, OIDC or signed proof-of-possession tokens.</p>
+        <p>Without Tailscale, users get two poor workarounds. One is a pile of <code>ssh -N -L</code> tunnels: <span class="badge badge-yes">Observed</span> the workstation had four running at once, alongside two forms of Tailscale. The other is a reverse proxy in front of the Unix socket, which makes every remote caller look like the proxy’s own user.</p>
+        <h3>3. Four hops for a keystroke</h3>
+        <figure class="diagram">
+          <svg viewBox="0 0 760 146" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="hp-t hp-d">
+            <title id="hp-t">The four-hop path of one keystroke</title>
+            <desc id="hp-d">A keystroke passes from the tablet app over WireGuard to tailscaled, then over Unix sockets to the login server and user socket, and finally to the Rex server.</desc>
+            <defs><marker id="hp" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)" /></marker></defs>
+            <rect x="10" y="40" width="132" height="64" rx="10" fill="var(--surface-elevated)" stroke="var(--border-strong)" stroke-width="1.2" />
+            <text x="23" y="63" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--text)">Tablet app</text>
+            <text x="23" y="82" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Rex client</text>
+            <line x1="144" y1="72" x2="157" y2="72" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hp)" />
+            <text x="151" y="28" font-family="var(--font-sans)" font-size="11" font-weight="700" text-anchor="middle" fill="var(--accent)">1</text>
+            <rect x="160" y="40" width="132" height="64" rx="10" fill="var(--accent-3-soft)" stroke="var(--accent-3)" stroke-width="1.2" />
+            <text x="173" y="63" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--accent-3)">tailscaled</text>
+            <text x="173" y="82" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">userspace netstack</text>
+            <line x1="294" y1="72" x2="307" y2="72" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hp)" />
+            <text x="301" y="28" font-family="var(--font-sans)" font-size="11" font-weight="700" text-anchor="middle" fill="var(--accent)">2</text>
+            <rect x="310" y="40" width="132" height="64" rx="10" fill="var(--surface-elevated)" stroke="var(--border-strong)" stroke-width="1.2" />
+            <text x="323" y="63" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--text)">Login server</text>
+            <text x="323" y="82" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">via Unix socket</text>
+            <line x1="444" y1="72" x2="457" y2="72" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hp)" />
+            <text x="451" y="28" font-family="var(--font-sans)" font-size="11" font-weight="700" text-anchor="middle" fill="var(--accent)">3</text>
+            <rect x="460" y="40" width="132" height="64" rx="10" fill="var(--surface-elevated)" stroke="var(--border-strong)" stroke-width="1.2" />
+            <text x="473" y="63" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--text)">User socket</text>
+            <text x="473" y="82" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">per-user login</text>
+            <line x1="594" y1="72" x2="607" y2="72" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#hp)" />
+            <text x="601" y="28" font-family="var(--font-sans)" font-size="11" font-weight="700" text-anchor="middle" fill="var(--accent)">4</text>
+            <rect x="610" y="40" width="132" height="64" rx="10" fill="var(--surface-elevated)" stroke="var(--border-strong)" stroke-width="1.2" />
+            <text x="623" y="63" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--text)">Rex server</text>
+            <text x="623" y="82" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">owns the terminal</text>
+            <text x="10" y="130" font-family="var(--font-sans)" font-size="10.5" fill="var(--text-muted)">Hop 1 crosses the network over WireGuard. Hops 2 to 4 stay on the server, over Unix sockets and IPC.</text>
+          </svg>
+          <figcaption><strong>One keystroke, four hops.</strong> The highlighted stage terminates TCP in userspace, and is where the dropped-packet log lines appeared.</figcaption>
+        </figure>
+
+        <p>Rex also opens two WebSockets, one for control and one for data. Both are TCP connections that end in the VPN daemon’s userspace network stack, so when the outer path flaps they can stall there rather than move cleanly. In addition, the service changes the host’s global <code>tailscale serve</code> configuration, tying one app’s lifecycle to a shared daemon.</p>
+        <h3>4. Local traffic leans on a cloud control plane</h3>
+        <p>The devices were a few meters apart on one switch. Their traffic could flow directly, and established tunnels can outlive a control-plane outage. But key distribution, node changes, <code>*.ts.net</code> names and certificates still come from a hosted service. A local terminal should not fail because of a resolver file for a cloud domain.</p>
+        <h3>5. Reachability treated as identity</h3>
+        <p>This is the root of the other four. The app uses a Layer-3 VPN as its login system, TLS terminator and session layer. A VPN is good at moving packets between networks. It cannot know what a terminal session is, or keep one alive when the network under it changes.</p>
+        <p>The sibling volume reaches the same conclusion from the product side in <a href="https://deepwatrcreatur.github.io/next-gen-code-forge/blog/codespaces-and-homelab-trap.html#homelab-trap" target="_blank" rel="noopener">the homelab-shortcuts trap</a>.</p>
+      </section>
+
+      <section id="fixes">
+        <h2><span class="sec-num">Section 4</span>What to Do Now, and What to Build</h2>
+        <h3>Now: remove the coupling without changing Rex</h3>
+        <ol>
+          <li>Reach the server over a self-hosted NetBird overlay, with Tailscale kept as an independent break-glass path.</li>
+          <li>Run a small Caddy instance on each host. It terminates TLS with a real certificate and forwards to a Unix socket with mode <code>0660</code>, readable only by Caddy’s group.</li>
+          <li>Restrict the port to the overlay with the host firewall, and limit overlay ACLs to admin devices.</li>
+          <li>Retire the embedded nodes, the <code>tailscale serve</code> unit and the SSH tunnels.</li>
+        </ol>
+        <p>This plan was not yet deployed at the time of writing. It also accepts a known weakness: behind the proxy, every caller shares one identity. That is tolerable on a <strong>single-user host behind strict network rules</strong> and nowhere else.</p>
+        <h3>Later: give the app its own identity and transport</h3>
+        <p><span class="badge badge-partial">Design target</span></p>
+        <ul>
+          <li><strong>Authenticate the caller, not the address.</strong> Use mTLS, Ed25519 or DPoP proof bound to a device key, or OIDC.</li>
+          <li><strong>Use one QUIC connection</strong> with separate streams for control, terminals and bulk data, so sessions can follow a device to a new address.</li>
+          <li><strong>Create no shadow VPN nodes.</strong> Ride the operating system’s network, or embed a transport that needs no virtual interface.</li>
+        </ul>
+        <p>QUIC would have helped with the address flapping. It would not have kept a sleeping tablet awake or fixed the double cabling. <a href="../transport-and-bootstrapping.html#roaming">Deep Dive 01</a> covers where that line falls.</p>
+      </section>
+
+      <nav class="page-nav" aria-label="Page navigation">
+        <a href="../blog/index.html"><span class="page-nav-dir">&larr; Previous</span><span class="page-nav-title">All Field Notes</span></a>
+        <a class="next" href="../blog/theo-t3code-discovery-and-bandwidth.html"><span class="page-nav-dir">Next &rarr;</span><span class="page-nav-title">Field Note 02: Multi-Machine t3code</span></a>
+      </nav>
+
+      <footer>
+        <span>Agent Mesh Transport &middot; companion to <a href="https://deepwatrcreatur.github.io/next-gen-code-forge/" target="_blank" rel="noopener">The Workspace-Native Forge</a></span>
+        <span><a href="../index.html">Overview</a> &middot; <a href="../blog/index.html">Field Notes</a> &middot; <a href="https://github.com/deepwatrcreatur/agent-mesh-transport" target="_blank" rel="noopener">GitHub</a></span>
+      </footer>
+    </article>
+  </div>
+
+  <script src="../site.js"></script>
+</body>
+</html>

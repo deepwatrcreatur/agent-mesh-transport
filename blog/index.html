@@ -1,0 +1,109 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Field Notes — Agent Mesh Transport</title>
+  <meta name="description" content="Incident autopsies and ecosystem responses on multi-host transport for AI coding agents." />
+  <link rel="stylesheet" href="../styles.css" />
+</head>
+<body>
+  <div class="progress-bar" id="progressBar" aria-hidden="true"></div>
+
+  <nav class="topbar" aria-label="Primary">
+    <div class="topbar-inner">
+      <a class="brand" href="../index.html">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <span>Agent Mesh Transport</span>
+      </a>
+      <div class="nav-links">
+        <a class="topbar-link" href="../index.html">Overview</a>
+        <a class="topbar-link" href="../transport-and-bootstrapping.html">Transport</a>
+        <a class="topbar-link" href="../three-plane-sync-and-anchors.html">Sync &amp; Anchors</a>
+        <a class="topbar-link" href="../t3code-audit-and-roadmap.html">t3code Audit</a>
+        <a class="topbar-link current" href="../blog/index.html" aria-current="page">Field Notes</a>
+      </div>
+      <div class="topbar-actions">
+        <a class="topbar-link" href="https://github.com/deepwatrcreatur/agent-mesh-transport" target="_blank" rel="noopener">GitHub</a>
+        <button class="theme-toggle" id="themeToggle" type="button" aria-label="Toggle color theme">Theme</button>
+      </div>
+    </div>
+  </nav>
+
+  <div class="page-grid" id="top">
+    <aside class="toc" aria-label="Table of contents">
+      <p class="toc-title">Field Notes</p>
+      <ol>
+        <li><a href="./rex-tailscale-autopsy.html">01 &middot; The Server Was Fine</a></li>
+        <li><a href="./theo-t3code-discovery-and-bandwidth.html">02 &middot; Multi-Machine t3code</a></li>
+      </ol>
+      <hr class="toc-divider" />
+      <p class="toc-title">In This Volume</p>
+      <ul class="toc-companion">
+        <li><a href="../index.html">&larr; Overview</a></li>
+        <li><a href="../transport-and-bootstrapping.html">01 &middot; Transport &amp; Bootstrapping</a></li>
+        <li><a href="../three-plane-sync-and-anchors.html">02 &middot; Three-Plane Sync &amp; Anchors</a></li>
+        <li><a href="../t3code-audit-and-roadmap.html">03 &middot; t3code Audit &amp; Roadmap</a></li>
+        <li><a href="../blog/rex-tailscale-autopsy.html">Field Note 01 &middot; Rex + Tailscale</a></li>
+        <li><a href="../blog/theo-t3code-discovery-and-bandwidth.html">Field Note 02 &middot; t3code Discovery</a></li>
+      </ul>
+      <hr class="toc-divider" />
+      <p class="toc-title">Sibling Volume</p>
+      <ul class="toc-companion">
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/" target="_blank" rel="noopener">Workspace-Native Forge &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/scale-and-skeptics.html" target="_blank" rel="noopener">Protocols, Storage &amp; Scale &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/supply-chain-and-ci.html" target="_blank" rel="noopener">Security &amp; Supply Chain &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/blog/codespaces-and-homelab-trap.html" target="_blank" rel="noopener">The Homelab Trap &nearr;</a></li>
+        <li><a href="https://deepwatrcreatur.github.io/next-gen-code-forge/blog/four-layer-agent-identity-map.html" target="_blank" rel="noopener">Four-Layer Identity Map &nearr;</a></li>
+      </ul>
+    </aside>
+
+    <article>
+      <header>
+        <p class="breadcrumb"><a href="../index.html">Agent Mesh Transport</a> / Field Notes</p>
+        <p class="kicker">Field Notes &middot; Autopsies &amp; Responses</p>
+        <h1>Field Notes</h1>
+        <p class="subtitle">Concrete incidents and timely responses, kept apart from the core pages so the architecture can stay lean.</p>
+        <div class="meta">
+          <span>December 28, 2026</span>
+          <span>&middot;</span>
+          <span>2 essays</span>
+        </div>
+        <div class="meta-tags">
+          <span class="tag">autopsy</span>
+          <span class="tag">t3code</span>
+          <span class="tag">tailscale</span>
+        </div>
+      </header>
+
+      <section id="posts">
+        <h2>Essays</h2>
+        <div class="capability-grid">
+          <div class="cap-card">
+            <span class="cap-num">FIELD NOTE 01 &middot; DEC 28, 2026</span>
+            <h3><a href="./rex-tailscale-autopsy.html">The Server Was Fine: Autopsy of a Rex + Tailscale Outage</a></h3>
+            <p>Remote terminals kept dropping and the server looked guilty. The causes were a tablet changing addresses, a workstation with one cable too many, and a symlink. Plus five structural flaws in tying an app to a VPN.</p>
+          </div>
+          <div class="cap-card">
+            <span class="cap-num">FIELD NOTE 02 &middot; DEC 28, 2026</span>
+            <h3><a href="./theo-t3code-discovery-and-bandwidth.html">Why Multi-Machine t3code Still Hurts, and What to Fix First</a></h3>
+            <p>A constructive engineering response to Theo Browne: excellent wire optimization does not solve discovery, idle connections or sleeping laptops. Four small PRs could.</p>
+          </div>
+        </div>
+      </section>
+
+      <nav class="page-nav" aria-label="Page navigation">
+        <a href="../index.html"><span class="page-nav-dir">&larr; Previous</span><span class="page-nav-title">Overview</span></a>
+        <a class="next" href="../blog/rex-tailscale-autopsy.html"><span class="page-nav-dir">Next &rarr;</span><span class="page-nav-title">Field Note 01: The Server Was Fine</span></a>
+      </nav>
+
+      <footer>
+        <span>Agent Mesh Transport &middot; companion to <a href="https://deepwatrcreatur.github.io/next-gen-code-forge/" target="_blank" rel="noopener">The Workspace-Native Forge</a></span>
+        <span><a href="../index.html">Overview</a> &middot; <a href="../blog/index.html">Field Notes</a> &middot; <a href="https://github.com/deepwatrcreatur/agent-mesh-transport" target="_blank" rel="noopener">GitHub</a></span>
+      </footer>
+    </article>
+  </div>
+
+  <script src="../site.js"></script>
+</body>
+</html>
