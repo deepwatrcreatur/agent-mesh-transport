@@ -1,4 +1,17 @@
 > **Editor's note (site publication, 2026-12-28).** This is the raw audit written for coding agents; the edited version is [Deep Dive 03](https://deepwatrcreatur.github.io/agent-mesh-transport/t3code-audit-and-roadmap.html). The PR roadmap is an independent proposal, not endorsed by the `t3code` maintainers. Two clarifications on `iroh`: `iroh-gossip` implements HyParView/PlumTree (not SWIM), and leaves topic membership checks to the application; Mainline DHT and mDNS address lookup are additional crates, while the default is Pkarr/DNS lookup through a server run by n0.
+>
+> **Superseded parts.** This document is kept as first written, apart from two sentences that misattributed points to Theo Browne. After a [review](./discussions/01-initial-monograph-review.md), Deep Dive 03 replaces the following:
+>
+> - **Roadmap order (Sections 1, 7 and 8).** Start with a wire baseline, persisted catch-up state and standby. Then design one-hub client connections. LAN discovery is optional. The `iroh`, anchor and sandbox work are proposals to discuss before any code. Do not follow the "best first prototype slice" or the Section 8 checklist as written.
+> - **No-op interfaces.** Do not add empty interfaces in advance. Each should arrive with its first working implementation.
+> - **Anchor election.** Use an owner-ordered list, not self-reported scores.
+> - **Root-signed certificates.** An offline root certifies enroller devices, which issue device certificates.
+> - **`< 1 KiB/min` idle gossip.** Dropped as a target until measured.
+> - **Peer probing.** `PeerLinks.list` probes peers concurrently, waiting up to 3 s in total, not 3 s per peer.
+> - **60 ms link queueing.** This is a target. The 64 KiB minimum window exceeds it on very slow links.
+> - **Browsers.** `iroh` can run in a browser through a relay.
+> - **Sidecar on mobile.** iOS apps cannot start helper programs, so they would need an in-process library.
+> - **Impact statements** are inferences from reading the code, not measurements.
 
 # `t3code` Mesh Discovery & 3-Plane Sync Audit — Worker-Agent Handoff
 
@@ -115,7 +128,7 @@
 
 ## 4. Concrete Discovery & Bandwidth Bottlenecks in Current Code
 
-These are the exact mechanisms in the current codebase that explain the pain points raised in Theo's video:
+These are mechanisms in the audited code that may explain multi-machine pain points. Theo Browne's video raises the many-connections problem (row 2); the other rows are our own findings:
 
 | Bottleneck | Exact Code Location & Mechanism | Real-World Impact |
 | :--- | :--- | :--- |
@@ -279,7 +292,7 @@ Every PR below is independently useful to upstream maintainers and ships behind 
 - **New isolated package/module:**
   - None (pure improvements inside existing `packages/client-runtime` and `apps/server/src/orchestration-v2/`).
 - **Upstream value on its own:**
-  - Directly addresses Theo's slow-connection bandwidth complaint for **every existing transport** (T3 Connect, Tailscale, LAN, SSH) without introducing any new protocol or binary.
+  - Aims to reduce traffic on slow connections for **every existing transport** (T3 Connect, Tailscale, LAN, SSH) without introducing any new protocol or binary.
   - Cuts mobile battery drain and idle cellular RX/TX across multi-host setups with $N$ linked machines.
 - **Non-goals / rollback safety:**
   - No wire-breaking schema changes; older clients and servers negotiate new resume hints via existing advertised capabilities (`docs/internals/05_remote.md`).

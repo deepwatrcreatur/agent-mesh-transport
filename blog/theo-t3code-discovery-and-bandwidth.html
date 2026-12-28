@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Field Note 02: Why Multi-Machine t3code Still Hurts — Agent Mesh Transport</title>
-  <meta name="description" content="A constructive engineering response to Theo Browne on multi-instance discovery and slow-link sync in t3code." />
+  <title>Field Note 02: One Hub or Twenty Sockets? — Agent Mesh Transport</title>
+  <meta name="description" content="What Theo Browne says about running T3 Code across many machines, what the source shows, and where our own ideas differ." />
   <link rel="stylesheet" href="../styles.css" />
 </head>
 <body>
@@ -34,11 +34,11 @@
     <aside class="toc" aria-label="Table of contents">
       <p class="toc-title">On This Page</p>
       <ol>
-        <li><a href="#praise">1. The Hard Part Is Done</a></li>
-        <li><a href="#discovery">2. Why Discovery Hurts</a></li>
-        <li><a href="#bandwidth">3. Why Slow Links Hurt</a></li>
-        <li><a href="#fix">4. Four PRs</a></li>
-        <li><a href="#limits">5. What This Will Not Fix</a></li>
+        <li><a href="#video">1. What Theo Says</a></li>
+        <li><a href="#source">2. What the Source Shows</a></li>
+        <li><a href="#hub">3. Hub or Anchor?</a></li>
+        <li><a href="#fix">4. What We Would Do First</a></li>
+        <li><a href="#limits">5. What We Did Not Check</a></li>
       </ol>
       <hr class="toc-divider" />
       <p class="toc-title">In This Volume</p>
@@ -64,8 +64,8 @@
       <header>
         <p class="breadcrumb"><a href="../index.html">Agent Mesh Transport</a> / <a href="./index.html">Field Notes</a> / 02</p>
         <p class="kicker">Field Note 02 &middot; Ecosystem Response</p>
-        <h1>Why Multi-Machine t3code Still Hurts, and What to Fix First</h1>
-        <p class="subtitle"><code>t3code</code> has some of the more careful streaming code we have read. Running it across several machines can still be awkward, because the remaining problems are not about streaming.</p>
+        <h1>One Hub or Twenty Sockets? Multi-Machine T3 Code</h1>
+        <p class="subtitle">T3 Code’s creator wants a phone to connect to one machine instead of twenty. That is a simpler starting point than the mesh we had proposed, and it changed our roadmap.</p>
         <div class="meta">
           <span>December 28, 2026</span>
           <span>&middot;</span>
@@ -74,75 +74,86 @@
         <div class="meta-tags">
           <span class="tag">t3code</span>
           <span class="tag">theo-browne</span>
-          <span class="tag">discovery</span>
-          <span class="tag">bandwidth</span>
-          <span class="tag">mdns</span>
+          <span class="tag">peer-leader</span>
+          <span class="tag">multi-machine</span>
         </div>
       </header>
 
-      <div class="callout teal">
+      <div class="callout amber">
         <span class="callout-label">What This Responds To</span>
-        <p>Theo Browne, creator of <code>t3code</code>, published a critique of his own tool: <a href="https://www.youtube.com/watch?v=8m89zd891xo" target="_blank" rel="noopener">“Everything I Hate About T3 Code”</a>. This note takes up two themes, finding your other machines and syncing over slow links, and traces them to the source at <code>bb6439df</code>. The diagnosis below is ours, drawn from the code. It does not quote the video.</p>
+        <p>Theo Browne, creator of T3 Code, published a critique of the project: <a href="https://www.youtube.com/watch?v=8m89zd891xo" target="_blank" rel="noopener">“Everything I Hate About T3 Code”</a>. We worked from YouTube’s automatic captions. We read the passages linked below and searched the rest by keyword, so we paraphrase and link to the moment instead of quoting. The source findings and proposals are ours. Theo has not reviewed or endorsed them.</p>
+        <p>An earlier version of this note implied that local network discovery was one of Theo’s themes. We did not find that in the passages we read, and have rewritten the note.</p>
       </div>
 
-      <section id="praise">
-        <h2><span class="sec-num">Section 1</span>The Hard Part Is Already Done</h2>
-        <p>A natural guess is that a tool that struggles on slow links must be careless about bytes. The source says otherwise. <span class="badge badge-yes">Source-verified</span></p>
+      <section id="video">
+        <h2><span class="sec-num">Section 1</span>What Theo Says About Many Machines</h2>
         <ul>
-          <li><a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/terminal/OutputProtocol.ts" target="_blank" rel="noopener"><code>OutputProtocol</code></a> sizes its terminal window to the link’s round-trip time and caps queueing at 60 ms, so a noisy build does not bury everything else.</li>
-          <li><a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/orchestration-v2/CommandOutputHub.ts" target="_blank" rel="noopener"><code>CommandOutputHub</code></a> keeps live command output out of the event log and sends it only to viewers who expanded that row.</li>
-          <li><a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/orchestration-v2/ShellStream.ts" target="_blank" rel="noopener"><code>ShellStream</code></a> picks the cheapest of three ways to catch up a returning client.</li>
+          <li><strong>Settings drift between machines.</strong> T3 Code has no central source of truth, so preferences, default models and feature flags set on one machine may be missing on the next (<a href="https://www.youtube.com/watch?v=8m89zd891xo&amp;t=1317s" target="_blank" rel="noopener">21:57</a>).</li>
+          <li><strong>A peer leader could fix that.</strong> One machine would hold the settings and at least the metadata for threads, manage the connections to the others, and hand its role to another machine if it went down. Theo wants this without moving far from today’s decentralized design (<a href="https://www.youtube.com/watch?v=8m89zd891xo&amp;t=1417s" target="_blank" rel="noopener">23:37</a>).</li>
+          <li><strong>Phones struggle with many connections.</strong> On a poor mobile link, opening the app means connecting to around 20 servers over WebSockets. Theo would rather connect to one machine that manages the rest and caches their results (<a href="https://www.youtube.com/watch?v=8m89zd891xo&amp;t=1455s" target="_blank" rel="noopener">24:15</a>).</li>
+          <li><strong>Something should always be on.</strong> In a later section on cloud sandboxes, Theo describes an always-connected environment that tracks the work, hosted by the user or as a paid service (<a href="https://www.youtube.com/watch?v=8m89zd891xo&amp;t=2621s" target="_blank" rel="noopener">43:41</a>).</li>
         </ul>
-        <p>Each makes a <em>single active connection</em> efficient. The remaining pain is about how many connections exist, how they are found, and what happens when one end is gone.</p>
+        <p>Theo also says that small pieces of this have already been merged. We did not identify which ones.</p>
       </section>
 
-      <section id="discovery">
-        <h2><span class="sec-num">Section 2</span>Why Discovery Still Hurts</h2>
-        <p>There are two broad ways for one <code>t3code</code> client to learn about another machine. T3 Connect lists it through a hosted relay with an account and a tunnel per host. Otherwise you introduce the machine yourself with a pairing link, a Tailscale address or SSH.</p>
-        <p>Nothing announces itself on the local network. The code does produce a <code>&lt;host&gt;.local</code> name, but <a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/environment/RemoteOpenTargets.ts" target="_blank" rel="noopener"><code>only as a hint for opening editors</code></a>. Two machines on the same desk have no way to notice each other.</p>
-        <p>The missing piece is small. Each environment already has a durable Ed25519 key, so it has an identity worth announcing. It lacks somewhere to announce it.</p>
-      </section>
-
-      <section id="bandwidth">
-        <h2><span class="sec-num">Section 3</span>Why Slow Links Still Hurt</h2>
-        <h3>Every host costs something, even when idle</h3>
-        <p>A client signed in to T3 Connect adopts every compatible environment it lists. Each gets a live connection, configuration and shell subscriptions, and keepalives. A client on a relayed route also checks for a better one every 60 seconds. With several hosts and several devices, that background cost multiplies, and a phone on cellular pays it while you look at a single thread.</p>
-        <h3>Falling behind has a cliff</h3>
-        <p>Catching up is cheap until you cross a limit: 50 changed shell rows, 128 thread events, 1 MiB of thread replay, or one day of history. After that you get a snapshot. The snapshots are bounded and carefully trimmed, but the clients most likely to need one are those with the worst links. If the link drops again mid-transfer, the cycle can repeat.</p>
+      <section id="source">
+        <h2><span class="sec-num">Section 2</span>What the Source Shows</h2>
+        <p>We read the code at <code>bb6439df</code>, a commit from December 28, 2026.</p>
+        <h3>Connections grow with every machine</h3>
+        <p><span class="badge badge-yes">Source-verified</span> A client signed in to T3 Connect adopts every compatible environment it lists (<a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/packages/client-runtime/src/connection/layer.ts" target="_blank" rel="noopener"><code>connection/layer.ts</code></a>). Each gets a live connection, configuration and shell subscriptions, and keepalives. A client on a relayed route also checks for a better one every 60 seconds.</p>
+        <p><span class="badge badge-inferred">Inferred</span> That matches the complaint about 20 connections. We have not measured what they cost.</p>
+        <h3>Streaming is careful, with limits on slow links</h3>
+        <p><span class="badge badge-yes">Source-verified</span> <a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/orchestration-v2/CommandOutputHub.ts" target="_blank" rel="noopener"><code>CommandOutputHub</code></a> sends live command output only to viewers who expanded that row, and <a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/orchestration-v2/ShellStream.ts" target="_blank" rel="noopener"><code>ShellStream</code></a> has three ways to catch up a returning client. <a href="https://github.com/pingdotgg/t3code/blob/bb6439df0ee26056011461b015ae968bbb485045/apps/server/src/terminal/OutputProtocol.ts" target="_blank" rel="noopener"><code>OutputProtocol</code></a> sizes its terminal window to the link and aims for at most 60 ms of queueing. The window never goes below 64 KiB, though, and that much data takes about half a second to send at 1 Mbit/s. On very slow links the target cannot hold.</p>
+        <h3>Catching up has a cliff</h3>
+        <p><span class="badge badge-yes">Source-verified</span> A returning client gets a bounded snapshot once it passes a limit: 50 changed shell rows, 128 thread events, 1 MiB of thread replay, or one day of history. <span class="badge badge-inferred">Inferred</span> The clients most likely to cross those limits are often the ones with the worst links.</p>
         <h3>A closed lid is a dead end</h3>
-        <p>Only the machine that owns a thread can serve it. A peer can relay a live thread, but keeps nothing afterwards. No amount of compression retrieves data from a sleeping laptop.</p>
+        <p><span class="badge badge-yes">Source-verified</span> Only the machine that owns a thread can serve it. A peer can relay a live thread but keeps nothing afterwards.</p>
       </section>
 
-      <section id="fix">
-        <h2><span class="sec-num">Section 4</span>Four PRs, in Order of Usefulness</h2>
-        <p><span class="badge badge-partial">Design target</span> None of this requires a central server, and none of it puts Rust or <code>iroh</code> in <code>t3code</code>’s core.</p>
+      <section id="hub">
+        <h2><span class="sec-num">Section 3</span>A Peer Leader Is Not Our Anchor</h2>
+        <p>This site proposes a <a href="../three-plane-sync-and-anchors.html#anchor">Preferred Anchor</a>: an always-on machine that stores encrypted copies. It sounds like Theo’s peer leader but does a different job.</p>
         <div class="table-wrap">
           <table>
-            <thead><tr><th>PR</th><th>What changes</th><th>What you would notice</th></tr></thead>
+            <thead><tr><th></th><th>Peer leader (Theo’s idea)</th><th>Preferred Anchor (ours)</th></tr></thead>
             <tbody>
-              <tr><td><strong>1. mDNS and digest seam</strong></td><td>Optional LAN discovery; listings read cached status before probing</td><td>Machines on the same network appear by themselves. Sleeping peers stop slowing the list</td></tr>
-              <tr><td><strong>2. Connection budget and persistent change log</strong></td><td>Idle hosts go to standby; catch-up state survives a server restart; replay limits become configurable</td><td>Less idle traffic, fewer snapshots. Works on the transports people use today</td></tr>
-              <tr><td><strong>3. Opt-in <code>iroh</code> sidecar</strong></td><td>Encrypted peer-to-peer routes and gossiped status, in a separate process</td><td>Remote access without a hosted tunnel or VPN, on native apps</td></tr>
-              <tr><td><strong>4. Preferred Anchor</strong></td><td>An always-on machine stores encrypted catch-up copies</td><td>Close the laptop and still read the thread and its diffs from your phone</td></tr>
+              <tr><td><strong>Main job</strong></td><td>Hold settings and thread metadata, manage connections, cache results</td><td>Keep encrypted history for machines that sleep</td></tr>
+              <tr><td><strong>Client connections</strong></td><td>One, to the leader</td><td>Unchanged</td></tr>
+              <tr><td><strong>Settings drift</strong></td><td>Addressed directly</td><td>Not addressed</td></tr>
+              <tr><td><strong>Sleeping laptop</strong></td><td>Readable if the leader cached the thread</td><td>Readable if the upload finished</td></tr>
+              <tr><td><strong>Trust</strong></td><td>We assume it can read what it serves</td><td>Stores ciphertext, if it never holds the data key</td></tr>
+              <tr><td><strong>New machinery</strong></td><td>Could use today’s transports</td><td>Encryption, key distribution and replication</td></tr>
             </tbody>
           </table>
         </div>
 
-        <p>PRs 1 and 2 are plain TypeScript and worth doing even if nobody wants a mesh. PRs 3 and 4 are for people with several machines, and cost nothing when switched off. The <a href="../t3code-audit-and-roadmap.html#roadmap">full roadmap</a> has touch points, rollback plans, acceptance checks and a fifth PR for sandboxed agents.</p>
+        <p>For most people with a server they trust, the leader looks simpler and solves more. The encrypted anchor earns its complexity mainly when the always-on machine should <em>not</em> be able to read your work.</p>
+        <p>A leader has costs too. Every live terminal gains a hop, and the leader becomes a single point of failure unless clients can still connect directly. Handing over the role also needs a rule that prevents two leaders at once.</p>
+      </section>
+
+      <section id="fix">
+        <h2><span class="sec-num">Section 4</span>What We Would Do First</h2>
+        <p><span class="badge badge-partial">Design target</span> This is our order, not Theo’s:</p>
+        <ol>
+          <li><strong>Measure, then trim what exists.</strong> Record traffic and reconnect time with 1, 5 and 20 machines. Then let idle connections go to standby and keep catch-up state across server restarts. Both help with or without a leader.</li>
+          <li><strong>Design one-hub connections.</strong> Start with a hub the user picks by hand, over the transports T3 Code already has, with direct connections as the fallback. Automatic handover and settings sync can follow as separate designs.</li>
+          <li><strong>Treat the rest as optional or later.</strong> Local network discovery is a convenience. <code>iroh</code>, encrypted anchors and sandboxed agents are our proposals, and need discussion before any code.</li>
+        </ol>
+        <p><a href="../t3code-audit-and-roadmap.html#roadmap">Deep Dive 03</a> has the full roadmap, with touch points and acceptance checks.</p>
       </section>
 
       <section id="limits">
-        <h2><span class="sec-num">Section 5</span>What This Will Not Fix</h2>
+        <h2><span class="sec-num">Section 5</span>What We Did Not Check</h2>
         <ul>
-          <li><strong>The web app still needs a server or relay.</strong> Browser tabs cannot hole-punch. T3 Connect remains a good answer for them.</li>
-          <li><strong>Some networks will still relay.</strong> The relay can be stateless and blind to content, but it is still a server someone runs.</li>
-          <li><strong>A sleeping laptop stays asleep.</strong> An anchor lets you read its work. Resuming means waking it or forking the checkpoint elsewhere.</li>
-          <li><strong>The savings are not measured.</strong> We read the code and did not benchmark it. The repository ships wire-report tooling, and running it for a baseline is the first step of PR 2.</li>
+          <li><strong>The whole video.</strong> Automatic captions can garble words, and we may have missed relevant passages. If we have misrepresented something, please <a href="https://github.com/deepwatrcreatur/agent-mesh-transport/issues" target="_blank" rel="noopener">open an issue</a>.</li>
+          <li><strong>The savings.</strong> Fewer connections is a structural fact. How much data or battery that saves is unknown until somebody measures it.</li>
+          <li><strong>Later versions.</strong> T3 Code changes many times a day, and pieces of the leader idea may already exist.</li>
         </ul>
+        <p>None of this wakes a sleeping laptop. A leader or an anchor can let you read its work, but resuming means waking it or continuing from a checkpoint elsewhere.</p>
       </section>
 
       <nav class="page-nav" aria-label="Page navigation">
-        <a href="../blog/rex-tailscale-autopsy.html"><span class="page-nav-dir">&larr; Previous</span><span class="page-nav-title">Field Note 01: The Server Was Fine</span></a>
+        <a href="../blog/rex-tailscale-autopsy.html"><span class="page-nav-dir">&larr; Previous</span><span class="page-nav-title">Field Note 01: Check Which VPN Is On</span></a>
         <a class="next" href="../t3code-audit-and-roadmap.html"><span class="page-nav-dir">Next &rarr;</span><span class="page-nav-title">Deep Dive 03: The Full Audit</span></a>
       </nav>
 

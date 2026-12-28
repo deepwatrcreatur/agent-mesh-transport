@@ -3,8 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Field Note 01: The Server Was Fine — Rex + Tailscale Autopsy</title>
-  <meta name="description" content="A live homelab autopsy of dropped remote terminals, and five structural flaws in coupling an interactive app to a VPN." />
+  <title>Field Note 01: Check Which VPN Is On — A Corrected Rex + Tailscale Autopsy</title>
+  <meta name="description" content="A corrected homelab autopsy of lost remote terminals: a second VPN app, two unrelated faults, and five risks of coupling an app to a VPN." />
   <link rel="stylesheet" href="../styles.css" />
 </head>
 <body>
@@ -35,8 +35,8 @@
       <p class="toc-title">On This Page</p>
       <ol>
         <li><a href="#scene">1. The Wrong Suspect</a></li>
-        <li><a href="#causes">2. Three Client-Side Failures</a></li>
-        <li><a href="#flaws">3. Five Structural Flaws</a></li>
+        <li><a href="#causes">2. What We Found on the Clients</a></li>
+        <li><a href="#flaws">3. Five Coupling Risks</a></li>
         <li><a href="#fixes">4. Mitigation and Target</a></li>
       </ol>
       <hr class="toc-divider" />
@@ -46,7 +46,7 @@
         <li><a href="../transport-and-bootstrapping.html">01 &middot; Transport &amp; Bootstrapping</a></li>
         <li><a href="../three-plane-sync-and-anchors.html">02 &middot; Three-Plane Sync &amp; Anchors</a></li>
         <li><a href="../t3code-audit-and-roadmap.html">03 &middot; t3code Audit &amp; Roadmap</a></li>
-        <li><a href="../blog/theo-t3code-discovery-and-bandwidth.html">Field Note 02 &middot; t3code Discovery</a></li>
+        <li><a href="../blog/theo-t3code-discovery-and-bandwidth.html">Field Note 02 &middot; One Hub or Twenty?</a></li>
       </ul>
       <hr class="toc-divider" />
       <p class="toc-title">Sibling Volume</p>
@@ -63,8 +63,8 @@
       <header>
         <p class="breadcrumb"><a href="../index.html">Agent Mesh Transport</a> / <a href="./index.html">Field Notes</a> / 01</p>
         <p class="kicker">Field Note 01 &middot; Incident Autopsy</p>
-        <h1>The Server Was Fine: Autopsy of a Rex + Tailscale Outage</h1>
-        <p class="subtitle">Remote terminals kept dropping, and everything pointed at the server. It was answering in 31 microseconds. The real causes were a restless tablet, a workstation with two network cables, and one symlink.</p>
+        <h1>Check Which VPN Is On: A Corrected Rex + Tailscale Autopsy</h1>
+        <p class="subtitle">Remote terminals kept dropping, and we first blamed a tablet that kept changing addresses. The likelier explanation is simpler: the tablet had just been given a second VPN app, and iOS runs only one at a time.</p>
         <div class="meta">
           <span>December 28, 2026</span>
           <span>&middot;</span>
@@ -74,46 +74,54 @@
           <span class="tag">rex</span>
           <span class="tag">tailscale</span>
           <span class="tag">wireguard</span>
-          <span class="tag">ipv6-slaac</span>
+          <span class="tag">netbird</span>
           <span class="tag">nix-darwin</span>
         </div>
       </header>
 
       <div class="callout amber">
         <span class="callout-label">About the Evidence</span>
-        <p>This is one incident in one homelab, inspected live on December 28, 2026. Counts, timings and error strings are as observed. Hostnames, addresses and domains have been removed or replaced with documentation examples.</p>
+        <p>This is one incident in one homelab, inspected live on December 28, 2026. Counts, timings and error strings are as observed. Hostnames, addresses and domains have been removed or replaced with documentation examples. <span class="badge badge-yes">Observed</span> marks what we saw and <span class="badge badge-inferred">Inferred</span> marks what we concluded from it.</p>
+        <p><strong>Corrected the same day.</strong> The first version said the causes had been found, blamed the tablet’s changing addresses, and misread a log line. A <a href="https://github.com/deepwatrcreatur/agent-mesh-transport/blob/main/docs/discussions/01-initial-monograph-review.md" target="_blank" rel="noopener">review</a> challenged those claims, and the tablet’s owner then remembered installing the second VPN. We did not isolate the cause of each dropped session.</p>
       </div>
 
       <section id="scene">
         <h2><span class="sec-num">Section 1</span>The Wrong Suspect</h2>
         <p>Remote terminal sessions to a home server were stalling and dropping, from both a tablet and an Intel Mac workstation. The server runs Rex 1.0.1, a multi-device terminal, reached through Tailscale. A migration to a different VPN overlay had just been written up, so the obvious suspects were the server and the new network.</p>
-        <p>Both were innocent. The new overlay had not been deployed yet. On the server, the VPN daemon and all the Rex services were running, the TLS certificate was valid for another two months, and a local end-to-end round trip took <strong>31 microseconds</strong>. There were no crashes, memory kills or stalled sockets.</p>
-        <p>“It broke right after we planned a change” is a strong story, and this time it was only a story. The faults were on the client side, and there were several.</p>
+        <p>We found nothing wrong on the server. <span class="badge badge-yes">Observed</span> The VPN daemon and all the Rex services were running, the TLS certificate was valid for another two months, and a local end-to-end round trip took <strong>31 microseconds</strong>. There were no crashes, memory kills or stalled sockets. A local test cannot rule out a fault on the path between the server and its clients.</p>
+        <p>We also ruled out the new overlay, because its server side had not been deployed. That was a mistake. Its <em>client app</em> had been installed on the tablet, and we never asked.</p>
       </section>
 
       <section id="causes">
-        <h2><span class="sec-num">Section 2</span>Three Client-Side Failures</h2>
-        <h3>The tablet that could not settle on an address</h3>
-        <p><span class="badge badge-yes">Observed</span> Just before it disappeared, the tablet’s VPN endpoint changed <strong>four times in one second</strong>. It moved between a private IPv4 address and two IPv6 privacy addresses in the same /64, in this pattern:</p>
-<pre><code>10.10.x.x:41641
-[2001:db8:0:1:&lt;privacy-a&gt;]:41641
-[2001:db8:0:1:&lt;privacy-b&gt;]:41641</code></pre>
-        <p>Right afterwards, the server’s VPN daemon logged this:</p>
+        <h2><span class="sec-num">Section 2</span>What We Found on the Clients</h2>
+        <h3>The tablet with two VPN apps</h3>
+        <p>The tablet’s owner had installed the NetBird app at around the time its Tailscale nodes went offline. Switching the tablet back to Tailscale restored access to the server. iOS allows <a href="https://tailscale.com/docs/reference/faq/other-vpns" target="_blank" rel="noopener">only one active VPN at a time</a>, and connecting another one also <a href="https://tailscale.com/docs/features/client/ios-vpn-on-demand" target="_blank" rel="noopener">turns off Tailscale’s VPN On Demand</a> until Tailscale is connected again by hand.</p>
+        <p><span class="badge badge-inferred">Inferred</span> The new app probably displaced Tailscale, and so removed the tablet’s route to the server. This rests on the owner’s recollection and on the fix working. We have no tablet log showing the switch.</p>
+        <p>It may not explain everything we saw:</p>
+        <ul>
+          <li><span class="badge badge-yes">Observed</span> <strong>The selected path changed four times in one second</strong> shortly before the first node went offline. It moved among one private IPv4 address and two IPv6 addresses in the same /64. The tablet may have held all three at once, so this does not show its addresses changing. It may be related to the VPN switch, but we cannot tell.</li>
+          <li><span class="badge badge-yes">Observed</span> <strong>Not every node went offline together.</strong> One had gone more than two hours before two others. An app that embeds its own Tailscale node does not use the system VPN slot, so those nodes may have stopped for a different reason.</li>
+          <li><span class="badge badge-yes">Observed</span> <strong>SSH over the local network also dropped</strong> every two to seven minutes, until the tablet stopped answering pings. <span class="badge badge-inferred">Inferred</span> iOS sleep or Wi-Fi power management could do that. So could the new VPN’s routes. We did not test either.</li>
+        </ul>
+        <h3>The log line we misread</h3>
+        <p>After the path changes, the server’s VPN daemon logged this:</p>
 <pre><code>netstack: decrementing connsInFlightByClient[100.x.y.z]
 because the packet was not handled</code></pre>
-        <p>Every VPN node associated with the tablet was offline by then. Plain SSH over the local network was no better: it dropped every two to seven minutes until the tablet stopped answering pings. That points below the VPN, most likely to iOS sleep and Wi-Fi power management, though we did not isolate which.</p>
+        <p>We first presented it as evidence of dropped sessions. It is not. <span class="badge badge-yes">Source-verified</span> In Tailscale’s <a href="https://github.com/tailscale/tailscale/blob/main/wgengine/netstack/netstack.go" target="_blank" rel="noopener">current source</a>, this message is bookkeeping for connection attempts. It appears when the TCP forwarder declines a packet, and <a href="https://github.com/google/gvisor/blob/master/pkg/tcpip/transport/tcp/forwarder.go" target="_blank" rel="noopener">that forwarder</a> declines anything that is not a valid request to open a connection. A stray packet from a session that has already ended would produce it. We did not check the exact version installed on the server.</p>
         <h3>The workstation with one cable too many</h3>
-        <p><span class="badge badge-yes">Observed</span> The workstation had a 10-gigabit and a 1-gigabit network card, both plugged into the same network. That gave it duplicate default routes and seven IPv6 addresses. In under two hours the VPN switched its direct path <strong>41 times</strong>: 18 to the first card’s IPv4 address, 17 to IPv6 and 6 to the second card. Traffic could leave over IPv4 and return over IPv6.</p>
-        <p>The fix is to unplug or disable the slower card.</p>
-        <h3>The symlink that broke DNS</h3>
+        <p><span class="badge badge-yes">Observed</span> The workstation had a 10-gigabit and a 1-gigabit network card, both plugged into the same network. That gave it duplicate default routes and seven IPv6 addresses. In under two hours the VPN switched its direct path <strong>41 times</strong>: 18 to the first card’s IPv4 address, 17 to IPv6 and 6 to the second card.</p>
+        <p><span class="badge badge-inferred">Inferred</span> That is a plausible source of stalls, but path changes can also be harmless, and we did not match them to dropped sessions. Unplugging or disabling the slower card is a sensible cleanup either way.</p>
+        <h3>A separate DNS fault</h3>
         <p><span class="badge badge-yes">Observed</span> On the Intel Macs, nix-darwin’s Tailscale module created <code>/etc/resolver/ts.net</code> as a chain of symlinks ending in <code>/nix/store</code>. Recent Tailscale builds open that directory with Go’s <code>os.OpenRoot</code>, added in Go 1.24 to stop paths escaping a directory. A symlink out to the Nix store is such an escape, so DNS setup failed:</p>
 <pre><code>openat ts.net: path escapes from parent</code></pre>
-        <p>Both sides behave reasonably on their own. The fix is to stop generating the symlink on those machines and let <code>tailscaled</code> write an ordinary file.</p>
+        <p>Both sides behave reasonably on their own. The fix is to stop generating the symlink on those machines and let <code>tailscaled</code> write an ordinary file. This is a real defect, but we did not connect it to the dropped sessions.</p>
+        <h3>The lesson</h3>
+        <p>Before reading packet logs, check which VPN is active on the device that cannot connect, and ask what was installed recently. “Not deployed” described the server and told us nothing about the tablet.</p>
       </section>
 
       <section id="flaws">
-        <h2><span class="sec-num">Section 3</span>Five Structural Flaws</h2>
-        <p>Fixing a cable and a symlink clears the incident. It does not explain why small client-side faults could take down a terminal in the first place. The reason is how closely the app is tied to the VPN. These notes describe Rex 1.0.1 as we inspected it. Later versions may differ, and much of this applies to any tool built the same way.</p>
+        <h2><span class="sec-num">Section 3</span>Five Coupling Risks</h2>
+        <p>If the tablet lost its VPN, it lost the terminal too, because that was its only working route in. The rest of this section is our design opinion about that kind of coupling. We did not show that any of these risks caused the drops, except that losing Tailscale meant losing access. The notes describe Rex 1.0.1 as we inspected it, and later versions may differ. We have not contacted the Rex maintainers, and <a href="https://github.com/deepwatrcreatur/agent-mesh-transport/issues" target="_blank" rel="noopener">corrections are welcome</a>.</p>
         <h3>1. Three overlapping modes, and a crowd of ghost nodes</h3>
         <p>Rex can use Tailscale through an embedded <code>tsnet</code> node, a tailnet listener or <code>tailscale serve</code>, and its Apple clients ship another helper. Each embedded node has its own key, relay state, DNS name and expiry. <span class="badge badge-yes">Observed</span> About seven devices had become <strong>13 tailnet nodes</strong>. Any of them could go stale while the operating system’s own VPN looked healthy.</p>
         <h3>2. Login depends on asking the VPN who is calling</h3>
@@ -150,14 +158,14 @@ because the packet was not handled</code></pre>
             <text x="623" y="82" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">owns the terminal</text>
             <text x="10" y="130" font-family="var(--font-sans)" font-size="10.5" fill="var(--text-muted)">Hop 1 crosses the network over WireGuard. Hops 2 to 4 stay on the server, over Unix sockets and IPC.</text>
           </svg>
-          <figcaption><strong>One keystroke, four hops.</strong> The highlighted stage terminates TCP in userspace, and is where the dropped-packet log lines appeared.</figcaption>
+          <figcaption><strong>One keystroke, four hops.</strong> The highlighted stage terminates TCP in userspace. Hops 2 to 4 are local and fast; the concern is how many parts must be healthy, not delay.</figcaption>
         </figure>
 
-        <p>Rex also opens two WebSockets, one for control and one for data. Both are TCP connections that end in the VPN daemon’s userspace network stack, so when the outer path flaps they can stall there rather than move cleanly. In addition, the service changes the host’s global <code>tailscale serve</code> configuration, tying one app’s lifecycle to a shared daemon.</p>
+        <p>Rex also opens two WebSockets, one for control and one for data. Both are TCP connections that end in the VPN daemon’s userspace network stack, so they depend on that daemon. Their inner addresses stay the same when the outer network path changes, but packet loss during a change can still stall them. In addition, the service changes the host’s global <code>tailscale serve</code> configuration, tying one app’s lifecycle to a shared daemon.</p>
         <h3>4. Local traffic leans on a cloud control plane</h3>
         <p>The devices were a few meters apart on one switch. Their traffic could flow directly, and established tunnels can outlive a control-plane outage. But key distribution, node changes, <code>*.ts.net</code> names and certificates still come from a hosted service. A local terminal should not fail because of a resolver file for a cloud domain.</p>
-        <h3>5. Reachability treated as identity</h3>
-        <p>This is the root of the other four. The app uses a Layer-3 VPN as its login system, TLS terminator and session layer. A VPN is good at moving packets between networks. It cannot know what a terminal session is, or keep one alive when the network under it changes.</p>
+        <h3>5. Identity tied to one VPN provider</h3>
+        <p>Tailscale does authenticate its peers, so asking it who is calling is a real identity check. The risk is depending on it for login, TLS and remote access at once. When that one provider is switched off, as probably happened here, all three go together.</p>
         <p>The sibling volume reaches the same conclusion from the product side in <a href="https://deepwatrcreatur.github.io/next-gen-code-forge/blog/codespaces-and-homelab-trap.html#homelab-trap" target="_blank" rel="noopener">the homelab-shortcuts trap</a>.</p>
       </section>
 
@@ -165,7 +173,7 @@ because the packet was not handled</code></pre>
         <h2><span class="sec-num">Section 4</span>What to Do Now, and What to Build</h2>
         <h3>Now: remove the coupling without changing Rex</h3>
         <ol>
-          <li>Reach the server over a self-hosted NetBird overlay, with Tailscale kept as an independent break-glass path.</li>
+          <li>Reach the server over a self-hosted NetBird overlay, with Tailscale kept as an independent break-glass path. On iOS only one can be active, so moving between them is a manual step. Migrate each device on purpose, and check that it can still reach everything it needs.</li>
           <li>Run a small Caddy instance on each host. It terminates TLS with a real certificate and forwards to a Unix socket with mode <code>0660</code>, readable only by Caddy’s group.</li>
           <li>Restrict the port to the overlay with the host firewall, and limit overlay ACLs to admin devices.</li>
           <li>Retire the embedded nodes, the <code>tailscale serve</code> unit and the SSH tunnels.</li>
@@ -175,15 +183,15 @@ because the packet was not handled</code></pre>
         <p><span class="badge badge-partial">Design target</span></p>
         <ul>
           <li><strong>Authenticate the caller, not the address.</strong> Use mTLS, Ed25519 or DPoP proof bound to a device key, or OIDC.</li>
-          <li><strong>Use one QUIC connection</strong> with separate streams for control, terminals and bulk data, so sessions can follow a device to a new address.</li>
+          <li><strong>Use one QUIC connection</strong> with separate streams for control, terminals and bulk data, so sessions can survive a change of network path.</li>
           <li><strong>Create no shadow VPN nodes.</strong> Ride the operating system’s network, or embed a transport that needs no virtual interface.</li>
         </ul>
-        <p>QUIC would have helped with the address flapping. It would not have kept a sleeping tablet awake or fixed the double cabling. <a href="../transport-and-bootstrapping.html#roaming">Deep Dive 01</a> covers where that line falls.</p>
+        <p>An app with its own transport would not have depended on which VPN was switched on, provided it could reach the server or a relay. That is a design argument, not something we tested. It would not have kept a sleeping tablet awake or fixed the double cabling. <a href="../transport-and-bootstrapping.html#roaming">Deep Dive 01</a> covers where that line falls.</p>
       </section>
 
       <nav class="page-nav" aria-label="Page navigation">
         <a href="../blog/index.html"><span class="page-nav-dir">&larr; Previous</span><span class="page-nav-title">All Field Notes</span></a>
-        <a class="next" href="../blog/theo-t3code-discovery-and-bandwidth.html"><span class="page-nav-dir">Next &rarr;</span><span class="page-nav-title">Field Note 02: Multi-Machine t3code</span></a>
+        <a class="next" href="../blog/theo-t3code-discovery-and-bandwidth.html"><span class="page-nav-dir">Next &rarr;</span><span class="page-nav-title">Field Note 02: One Hub or Twenty Sockets?</span></a>
       </nav>
 
       <footer>

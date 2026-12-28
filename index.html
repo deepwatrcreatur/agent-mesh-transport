@@ -48,7 +48,7 @@
         <li><a href="./three-plane-sync-and-anchors.html">02 &middot; Three-Plane Sync &amp; Anchors</a></li>
         <li><a href="./t3code-audit-and-roadmap.html">03 &middot; t3code Audit &amp; Roadmap</a></li>
         <li><a href="./blog/rex-tailscale-autopsy.html">Field Note 01 &middot; Rex + Tailscale</a></li>
-        <li><a href="./blog/theo-t3code-discovery-and-bandwidth.html">Field Note 02 &middot; t3code Discovery</a></li>
+        <li><a href="./blog/theo-t3code-discovery-and-bandwidth.html">Field Note 02 &middot; One Hub or Twenty?</a></li>
       </ul>
       <hr class="toc-divider" />
       <p class="toc-title">Sibling Volume</p>
@@ -82,32 +82,32 @@
 
       <div class="callout amber">
         <span class="callout-label">Project Status &middot; Architecture Specification &amp; Field Research</span>
-        <p><strong>Not a shipped product.</strong> This site combines three things: an autopsy of a real homelab failure, a source audit of <a href="https://github.com/pingdotgg/t3code" target="_blank" rel="noopener"><code>pingdotgg/t3code</code></a> at commit <code>bb6439df</code>, and an open specification for transport and sync.</p>
-        <p>Technical pages mark which is which: <span class="badge badge-yes">Observed</span> or <span class="badge badge-yes">Source-verified</span> for what we checked, <span class="badge badge-partial">Design target</span> for what we propose. No performance target here has been benchmarked yet.</p>
+        <p><strong>Not a shipped product.</strong> This site combines three things: a corrected autopsy of a real homelab failure, a source audit of <a href="https://github.com/pingdotgg/t3code" target="_blank" rel="noopener"><code>pingdotgg/t3code</code></a> at commit <code>bb6439df</code>, and an open specification for transport and sync.</p>
+        <p>Technical pages mark which is which: <span class="badge badge-yes">Observed</span> or <span class="badge badge-yes">Source-verified</span> for what we checked, <span class="badge badge-inferred">Inferred</span> for what we conclude from it, and <span class="badge badge-partial">Design target</span> for what we propose. No performance target here has been benchmarked yet.</p>
       </div>
       <div class="callout teal">
         <span class="callout-label">In Plain English</span>
-        <p><strong>The problem:</strong> remote coding agents are bolted onto SSH from 1995, VPNs that treat every machine as equally trusted, and cloud relays. That breaks when a tablet changes networks, a link is slow, or a laptop goes to sleep.</p>
+        <p><strong>The problem:</strong> remote coding agents are bolted onto SSH from 1995, whole-machine VPNs, and cloud relays. That gets awkward when a device’s VPN is switched off, a link is slow, or a laptop goes to sleep.</p>
         <p><strong>The idea:</strong> let the app connect directly to a machine’s public key (<code>iroh</code>), split traffic into three planes by urgency, and let an always-on machine you own hold encrypted catch-up copies.</p>
       </div>
 
       <section id="s1">
-        <h2><span class="sec-num">Section I</span>Why VPNs and Cloud Relays Break for Multi-Host AI Agents</h2>
+        <h2><span class="sec-num">Section I</span>Why VPNs and Cloud Relays Get Awkward for Multi-Host AI Agents</h2>
         <p>A coding agent used to live where you sat. Now one person may have agents running on a laptop, a desktop and an always-on server, and wants to check all of them from a tablet on a train. The usual answer is to stitch together SSH, a private VPN and somebody’s cloud relay.</p>
-        <p>On December 28, 2026 we took apart one such setup after its remote terminals kept dropping. The server was fine. These things were not:</p>
+        <p>On December 28, 2026 we took apart one such setup after its remote terminals kept dropping. We found no fault on the server. On the clients we found:</p>
         <ul>
-          <li><strong>The tablet changed address four times in one second.</strong> Its network identity moved between IPv4 and rotating IPv6 addresses, and in-flight terminal connections were dropped soon after.</li>
-          <li><strong>A workstation with two cables on one network confused its own tunnel.</strong> The VPN switched paths 41 times in under two hours.</li>
-          <li><strong>About seven devices had become 13 VPN nodes.</strong> Each app that embedded its own VPN client added another machine to expire, go stale or misconfigure.</li>
+          <li><strong>A tablet with two VPN apps.</strong> <span class="badge badge-inferred">Inferred</span> A newly installed VPN had probably displaced the one the terminal depended on, because iOS runs only one at a time. Switching back restored access.</li>
+          <li><strong>A workstation with two cables on one network.</strong> <span class="badge badge-yes">Observed</span> Its VPN switched paths 41 times in under two hours. We did not show that this dropped any sessions.</li>
+          <li><strong>About seven devices listed as 13 VPN nodes.</strong> <span class="badge badge-yes">Observed</span> An app that embeds its own VPN client adds another node that can expire, go stale or be misconfigured.</li>
         </ul>
         <p>Cloud relays avoid much of this, but add an account, a hosted service and an extra stop for your traffic. And neither approach helps with the most ordinary failure: you close the laptop, and its agent’s work becomes unreadable from everywhere else.</p>
-        <a class="deep-dive-link" href="./blog/rex-tailscale-autopsy.html"><span><strong>Field Note 01:</strong> the full autopsy, including the red herrings</span><span>Read &rarr;</span></a>
+        <a class="deep-dive-link" href="./blog/rex-tailscale-autopsy.html"><span><strong>Field Note 01:</strong> the full autopsy, including what we first got wrong</span><span>Read &rarr;</span></a>
       </section>
 
       <section id="s2">
         <h2><span class="sec-num">Section II</span>The Core Shift: From Network Plumbing to App Transport</h2>
         <p>A VPN gives a <em>machine</em> an address on a private network. Every app on top then has to work out who is calling and what to do when the address changes.</p>
-        <p>A Layer-7 transport such as <a href="https://www.iroh.computer/" target="_blank" rel="noopener"><code>iroh</code></a> gives the <em>app itself</em> a cryptographic identity. You connect to a public key, not an IP address. The key stays the same when the device moves from Wi-Fi to cellular, so the connection has something stable to hold on to.</p>
+        <p>A Layer-7 transport such as <a href="https://www.iroh.computer/" target="_blank" rel="noopener"><code>iroh</code></a> gives the <em>app itself</em> a cryptographic identity. You connect to a public key, not an IP address. The key stays the same when the device moves from Wi-Fi to cellular, so the app always knows what to reconnect to. A live connection can sometimes survive the move too, as long as the app has not been suspended.</p>
         <figure class="diagram">
           <svg viewBox="0 0 760 220" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="ov-t ov-d">
             <title id="ov-t">Three ways to connect a developer tool across machines</title>
@@ -117,10 +117,10 @@
             <text x="29" y="47" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--text)">Layer-3 VPN</text>
             <text x="29" y="66" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Joins whole machines</text>
             <text x="29" y="82" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Address: a virtual IP</text>
-            <text x="29" y="98" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Trust: network membership</text>
+            <text x="29" y="98" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Trust: membership plus ACLs</text>
             <text x="29" y="114" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Great for SSH, file shares,</text>
             <text x="29" y="130" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">dashboards, old protocols</text>
-            <text x="29" y="146" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Needs an OS network interface</text>
+            <text x="29" y="146" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Usually an OS interface</text>
             <rect x="266" y="24" width="228" height="176" rx="10" fill="var(--surface-elevated)" stroke="var(--border-strong)" stroke-width="1.2" />
             <text x="279" y="47" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--text)">Cloud relay</text>
             <text x="279" y="66" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Joins accounts</text>
@@ -133,10 +133,10 @@
             <text x="529" y="47" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--accent)">Layer-7 mesh</text>
             <text x="529" y="66" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Joins app instances</text>
             <text x="529" y="82" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Address: a public key</text>
-            <text x="529" y="98" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Trust: keys you signed</text>
+            <text x="529" y="98" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Trust: keys you approved</text>
             <text x="529" y="114" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Great for roaming agents,</text>
             <text x="529" y="130" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">terminals and sync</text>
-            <text x="529" y="146" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Relay only when needed</text>
+            <text x="529" y="146" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Direct if possible, else relayed</text>
           </svg>
           <figcaption><strong>Three ways to connect the same tool.</strong> They can coexist. The question is which one your app should depend on for identity and session continuity.</figcaption>
         </figure>
@@ -166,16 +166,16 @@
           </div>
         </div>
 
-        <p>The always-on helper is called a <strong>Preferred Anchor</strong>. The fleet picks one automatically, much as some controllerless Wi-Fi systems let the access points elect a coordinator. It stores ciphertext it need not be able to read, and it never takes over running the agent.</p>
-        <a class="deep-dive-link" href="./three-plane-sync-and-anchors.html"><span><strong>Deep Dive 02:</strong> wire budgets, anchor election and failure modes</span><span>Read &rarr;</span></a>
+        <p>The always-on helper is called a <strong>Preferred Anchor</strong>. You choose which machines may do this, in order of preference. If the machine does not hold your data key, it stores copies it cannot read. It never takes over running the agent.</p>
+        <a class="deep-dive-link" href="./three-plane-sync-and-anchors.html"><span><strong>Deep Dive 02:</strong> wire costs, choosing anchors and failure modes</span><span>Read &rarr;</span></a>
       </section>
 
       <section id="s4">
         <h2><span class="sec-num">Section IV</span>Keeping Untrusted Coding Agents Off the Mesh</h2>
         <p>A coding agent runs code it found on the internet. It should not also hold keys to your other machines.</p>
         <p>In this design, each agent runs in a disposable virtual machine with no VPN membership, no mesh key and no raw API or Git credentials. A supervisor on the host holds those. It checks what the agent changed, asks a person when approval is needed, and adds credentials to approved outbound requests on the agent’s behalf.</p>
-        <p>If a poisoned package takes over the VM, the attacker gets a workspace that was going to be deleted anyway. The supervisor is then the boundary that must hold, and it deserves the most scrutiny.</p>
-        <a class="deep-dive-link" href="./three-plane-sync-and-anchors.html#microvm"><span><strong>Deep Dive 02:</strong> the zero-secret MicroVM boundary</span><span>Read &rarr;</span></a>
+        <p>If a poisoned package takes over the VM, it can still read and leak that workspace, misuse any request the supervisor permits, and propose malicious changes. It should not obtain mesh keys or the credentials held on the host. The supervisor, its outbound rules and human review are the boundaries that must hold.</p>
+        <a class="deep-dive-link" href="./three-plane-sync-and-anchors.html#microvm"><span><strong>Deep Dive 02:</strong> the MicroVM boundary</span><span>Read &rarr;</span></a>
       </section>
 
       <section id="s5">
@@ -185,10 +185,10 @@
             <thead><tr><th>Question</th><th>Answer</th></tr></thead>
             <tbody>
               <tr><td>Do relays go away?</td><td><strong>No.</strong> Some networks block direct connections. Traffic then crosses a relay, which sees encrypted packets and connection metadata but not content.</td></tr>
-              <tr><td>Does it work in a browser tab?</td><td><strong>Not directly.</strong> Browsers cannot open the raw UDP sockets that hole-punching needs. Web clients need a relay or a bridge through a machine you own.</td></tr>
+              <tr><td>Does it work in a browser tab?</td><td><strong>Not directly.</strong> <code>iroh</code> can run in a browser, but all its traffic there goes through a relay, still encrypted end to end. A bridge through a machine you own also works.</td></tr>
               <tr><td>Can I uninstall my VPN?</td><td><strong>Probably not.</strong> Recovery SSH, file shares, monitoring and internal web pages still want a network-level overlay.</td></tr>
               <tr><td>Can I keep working while the laptop sleeps?</td><td><strong>You can read, not resume.</strong> To run the agent again, wake the laptop or fork its last checkpoint on another machine.</td></tr>
-              <tr><td>Can I install this today?</td><td><strong>No.</strong> The mesh is a specification. The autopsy and the source audit are the parts already done.</td></tr>
+              <tr><td>Can I install this today?</td><td><strong>No.</strong> The mesh is a proposal with <a href="./three-plane-sync-and-anchors.html#caveats">open security questions</a>. The autopsy and the source audit are the parts already done.</td></tr>
             </tbody>
           </table>
         </div>
@@ -200,15 +200,15 @@
           <p class="roadmap-title">Technical Deep Dives</p>
           <div class="roadmap-grid">
             <a class="roadmap-card" href="./transport-and-bootstrapping.html"><span class="roadmap-card-kicker">01 &middot; Networking</span><span class="roadmap-card-title">Transport &amp; Bootstrapping</span><span class="roadmap-card-desc">L3 VPN vs. L7 mesh, QUIC under roaming, and joining a fleet without an account server.</span></a>
-            <a class="roadmap-card" href="./three-plane-sync-and-anchors.html"><span class="roadmap-card-kicker">02 &middot; Sync &amp; Trust</span><span class="roadmap-card-title">Three-Plane Sync &amp; Anchors</span><span class="roadmap-card-desc">Wire budgets, Preferred Anchor election, and the zero-secret MicroVM boundary.</span></a>
-            <a class="roadmap-card" href="./t3code-audit-and-roadmap.html"><span class="roadmap-card-kicker">03 &middot; Source Audit</span><span class="roadmap-card-title">t3code Audit &amp; Roadmap</span><span class="roadmap-card-desc">What <code>t3code</code> already does well, six bottlenecks with file paths, and five opt-in PRs.</span></a>
+            <a class="roadmap-card" href="./three-plane-sync-and-anchors.html"><span class="roadmap-card-kicker">02 &middot; Sync &amp; Trust</span><span class="roadmap-card-title">Three-Plane Sync &amp; Anchors</span><span class="roadmap-card-desc">Wire costs, Preferred Anchors, and what a MicroVM boundary does and does not protect.</span></a>
+            <a class="roadmap-card" href="./t3code-audit-and-roadmap.html"><span class="roadmap-card-kicker">03 &middot; Source Audit</span><span class="roadmap-card-title">t3code Audit &amp; Roadmap</span><span class="roadmap-card-desc">What <code>t3code</code> already does well, six bottlenecks with file paths, and a staged roadmap.</span></a>
           </div>
         </div>
         <div class="roadmap">
           <p class="roadmap-title">Field Notes</p>
           <div class="roadmap-grid">
-            <a class="roadmap-card" href="./blog/rex-tailscale-autopsy.html"><span class="roadmap-card-kicker">Field Note 01</span><span class="roadmap-card-title">The Server Was Fine</span><span class="roadmap-card-desc">A live autopsy of dropped remote terminals, and five flaws in tying an app to a VPN.</span></a>
-            <a class="roadmap-card" href="./blog/theo-t3code-discovery-and-bandwidth.html"><span class="roadmap-card-kicker">Field Note 02</span><span class="roadmap-card-title">Discovery &amp; Slow Links in t3code</span><span class="roadmap-card-desc">Why multi-machine use still hurts despite strong wire engineering, and what to fix first.</span></a>
+            <a class="roadmap-card" href="./blog/rex-tailscale-autopsy.html"><span class="roadmap-card-kicker">Field Note 01</span><span class="roadmap-card-title">Check Which VPN Is On</span><span class="roadmap-card-desc">A corrected autopsy of dropped remote terminals, and five risks of tying an app to a VPN.</span></a>
+            <a class="roadmap-card" href="./blog/theo-t3code-discovery-and-bandwidth.html"><span class="roadmap-card-kicker">Field Note 02</span><span class="roadmap-card-title">One Hub or Twenty Sockets?</span><span class="roadmap-card-desc">What Theo Browne wants for multi-machine T3 Code, and how it changed our roadmap.</span></a>
             <a class="roadmap-card" href="https://deepwatrcreatur.github.io/next-gen-code-forge/" target="_blank" rel="noopener"><span class="roadmap-card-kicker">Sibling Volume</span><span class="roadmap-card-title">The Workspace-Native Forge &nearr;</span><span class="roadmap-card-desc">The wider architecture for governed, forkable agent workspaces.</span></a>
           </div>
         </div>

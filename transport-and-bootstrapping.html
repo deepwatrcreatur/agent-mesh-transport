@@ -46,7 +46,7 @@
         <li><a href="./three-plane-sync-and-anchors.html">02 &middot; Three-Plane Sync &amp; Anchors</a></li>
         <li><a href="./t3code-audit-and-roadmap.html">03 &middot; t3code Audit &amp; Roadmap</a></li>
         <li><a href="./blog/rex-tailscale-autopsy.html">Field Note 01 &middot; Rex + Tailscale</a></li>
-        <li><a href="./blog/theo-t3code-discovery-and-bandwidth.html">Field Note 02 &middot; t3code Discovery</a></li>
+        <li><a href="./blog/theo-t3code-discovery-and-bandwidth.html">Field Note 02 &middot; One Hub or Twenty?</a></li>
       </ul>
       <hr class="toc-divider" />
       <p class="toc-title">Sibling Volume</p>
@@ -82,7 +82,7 @@
 
       <section id="comparison">
         <h2><span class="sec-num">Section 1</span>Where the Tunnel Ends</h2>
-        <p>A common assumption is that <code>iroh</code> still needs Tailscale or NetBird underneath to get through a home router. It does not. All of them rely on the same mechanics: ordinary UDP, NAT hole-punching, and encrypted relays for when a direct path is blocked. They differ in where the tunnel terminates.</p>
+        <p>A common assumption is that <code>iroh</code> still needs Tailscale or NetBird underneath to get through a home router. It does not. All of them rely on the same mechanics: ordinary UDP, NAT hole-punching, and relays that forward end-to-end encrypted traffic when a direct path is blocked. They differ in where the tunnel terminates.</p>
         <div class="table-wrap">
           <table>
             <thead><tr><th>Dimension</th><th>Layer-3 VPN (Tailscale / NetBird)</th><th>Layer-7 transport (<code>iroh</code>)</th></tr></thead>
@@ -90,9 +90,9 @@
               <tr><td><strong>Abstraction</strong></td><td>A virtual network interface with synthetic IPs</td><td>An application socket addressed by an Ed25519 <code>EndpointId</code></td></tr>
               <tr><td><strong>Best for</strong></td><td>Protocols that expect a flat network: SSH, NFS, SMB, metrics scrapers, internal web UIs</td><td>Distributed apps: agent orchestrators, terminals, sync engines, blob stores</td></tr>
               <tr><td><strong>Multiplexing</strong></td><td>WireGuard carrying IP, then usually TCP, TLS and WebSocket</td><td>QUIC in the app: TLS 1.3 mutual authentication and independent streams, so one stalled stream does not block the rest</td></tr>
-              <tr><td><strong>Roaming</strong></td><td>WireGuard endpoints roam, but TCP sessions inside an embedded userspace stack can still stall or reset</td><td>The session is tied to connection IDs and keys, not one IP and port, so it can move to a new path</td></tr>
+              <tr><td><strong>Roaming</strong></td><td>WireGuard endpoints roam, and TCP sessions inside the tunnel keep their addresses. Packet loss during a change can still stall them, or time them out</td><td>QUIC can move a session to a new path, and <code>iroh</code> adds its own path selection across direct and relayed routes. We have not tested how well this works</td></tr>
               <tr><td><strong>Control plane</strong></td><td>A coordination server, hosted or self-hosted, distributes node maps and ACLs</td><td>No central account server required; the app must supply its own membership and revocation</td></tr>
-              <tr><td><strong>Footprint</strong></td><td>VPN profile or root, routing table entries, resolver hooks</td><td>Unprivileged library or sidecar; no routes or resolver changes</td></tr>
+              <tr><td><strong>Footprint</strong></td><td>Usually a VPN profile or root, routes and resolver hooks. Embedded modes such as <code>tsnet</code> avoid these but add a node per app</td><td>Unprivileged library or sidecar; no routes or resolver changes</td></tr>
             </tbody>
           </table>
         </div>
@@ -103,13 +103,14 @@
 
       <section id="roaming">
         <h2><span class="sec-num">Section 2</span>What Happens When the Address Changes</h2>
-        <p>TCP identifies a connection by its source and destination address and port. Change any of them and the connection is gone. QUIC packets carry a <strong>connection ID</strong> instead, so an authenticated session can continue from a new address after the peer validates the path (<a href="https://www.rfc-editor.org/rfc/rfc9000.html#name-connection-migration" target="_blank" rel="noopener">RFC 9000, section 9</a>).</p>
+        <p>TCP identifies a connection by its source and destination address and port. Outside a VPN, change any of them and the connection is gone. Inside WireGuard, the inner addresses stay fixed while the outer path changes, so the session can survive if the interruption is short.</p>
+        <p>QUIC packets carry a <strong>connection ID</strong> instead, so an authenticated session can continue from a new address after the peer validates the path (<a href="https://www.rfc-editor.org/rfc/rfc9000.html#name-connection-migration" target="_blank" rel="noopener">RFC 9000, section 9</a>). Standard migration is started by the client. <code>iroh</code> goes further: it uses <code>noq</code>, a QUIC implementation with multipath support, to choose among direct and relayed paths.</p>
         <p>Two events make this matter on phones and tablets:</p>
         <ul>
           <li><strong>Wi-Fi to cellular.</strong> The old path disappears and a new one arrives with a different address, often behind a different NAT.</li>
-          <li><strong>IPv6 privacy rotation.</strong> With SLAAC privacy addresses, a device on one network can hold several IPv6 addresses and change which it prefers. <span class="badge badge-yes">Observed</span> In our autopsy a tablet moved between one IPv4 address and two IPv6 addresses four times in one second.</li>
+          <li><strong>IPv6 privacy rotation.</strong> With SLAAC privacy addresses, a device on one network can hold several IPv6 addresses and change which it prefers, usually over hours or days.</li>
         </ul>
-        <p>Migration has limits. It does not keep a <em>suspended</em> app alive: iOS can freeze a backgrounded app and reclaim its sockets, and an idle connection eventually times out. The app still needs fast reconnect and a resume cursor. Migration removes the needless disconnects, while <a href="./three-plane-sync-and-anchors.html">Plane 2</a> makes the unavoidable ones cheap.</p>
+        <p>Migration has limits. It does not keep a <em>suspended</em> app alive: iOS can freeze a backgrounded app and reclaim its sockets, and an idle connection eventually times out. The app still needs fast reconnect and a resume cursor. Nor does it help if no path is left, for example because the device’s only VPN was switched off. Migration can avoid some disconnects, while <a href="./three-plane-sync-and-anchors.html">Plane 2</a> aims to make the unavoidable ones cheap.</p>
       </section>
 
       <section id="bootstrapping">
@@ -118,7 +119,7 @@
         <figure class="diagram">
           <svg viewBox="0 0 760 300" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="bs-t bs-d">
             <title id="bs-t">Two-layer bootstrapping model</title>
-            <desc id="bs-d">Layer A resolves a public key to network addresses and is untrusted. Layer B proves that a key belongs to the fleet using a one-time ticket and a root-signed certificate.</desc>
+            <desc id="bs-d">Layer A resolves a public key to network addresses and is untrusted. Layer B proves that a key belongs to the fleet using a one-time ticket, confirmation by the owner, and a certificate that chains to the root key.</desc>
             <defs><marker id="bs" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--accent)" /></marker></defs>
             <rect x="16" y="20" width="350" height="150" rx="10" fill="var(--surface-elevated)" stroke="var(--border-strong)" stroke-width="1.2" />
             <text x="29" y="43" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--text)">Layer A: where is this key?</text>
@@ -126,19 +127,19 @@
             <text x="29" y="78" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">WAN default: signed Pkarr records over DNS</text>
             <text x="29" y="94" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">WAN option: BitTorrent Mainline DHT</text>
             <text x="29" y="110" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Sovereign: your own DNS zone + iroh-relay</text>
-            <text x="29" y="126" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Output: relay URL and candidate addresses</text>
+            <text x="29" y="126" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Output: relay URL; mDNS adds local addresses</text>
             <rect x="394" y="20" width="350" height="150" rx="10" fill="var(--accent-soft)" stroke="var(--accent)" stroke-width="1.2" />
             <text x="407" y="43" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--accent)">Layer B: does this key belong?</text>
             <text x="407" y="62" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">One-time QR code or invite ticket</text>
             <text x="407" y="78" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Root public key + one peer’s EndpointId</text>
             <text x="407" y="94" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Short-lived, single-use join token</text>
-            <text x="407" y="110" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Output: a root-signed device certificate</text>
+            <text x="407" y="110" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Output: a certificate that chains to the root</text>
             <text x="407" y="126" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">and admission to the gossip topic</text>
             <line x1="191" y1="172" x2="191" y2="212" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#bs)" />
             <line x1="569" y1="172" x2="569" y2="212" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#bs)" />
             <rect x="16" y="216" width="350" height="66" rx="10" fill="var(--surface-elevated)" stroke="var(--border-strong)" stroke-width="1.2" />
             <text x="29" y="239" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--text)">Untrusted plumbing</text>
-            <text x="29" y="258" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">A wrong answer can delay you, not impersonate</text>
+            <text x="29" y="258" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Can delay, block or observe, not impersonate</text>
             <rect x="394" y="216" width="350" height="66" rx="10" fill="var(--accent-2-soft)" stroke="var(--accent-2)" stroke-width="1.2" />
             <text x="407" y="239" font-family="var(--font-sans)" font-size="12.5" font-weight="700" fill="var(--accent-2)">Cryptographic trust</text>
             <text x="407" y="258" font-family="var(--font-sans)" font-size="11.4" fill="var(--text-muted)">Reachable is not the same as authorized</text>
@@ -148,34 +149,38 @@
 
         <h3>Layer A: finding where a key lives</h3>
         <ol>
-          <li><strong>Same network.</strong> mDNS lookup resolves peers on the local segment. Two machines on one switch can connect with the internet uplink down.</li>
-          <li><strong>Across the internet, by default.</strong> <code>iroh</code>’s standard configuration publishes signed <a href="https://github.com/pubky/pkarr" target="_blank" rel="noopener">Pkarr</a> records to a server run by its maintainers, n0, and resolves them through DNS or HTTPS. This is a dependency, though one that holds no accounts for your fleet.</li>
-          <li><strong>Across the internet, decentralized.</strong> The same signed records can go to the BitTorrent Mainline DHT. This is an additional crate you enable, not the default (<a href="https://docs.iroh.computer/concepts/discovery" target="_blank" rel="noopener">iroh address lookup docs</a>). DHT routers help you join the routing table; they never see session content.</li>
+          <li><strong>Same network, if enabled.</strong> mDNS lookup, an additional crate, resolves peers on the local segment. Where multicast is allowed, two machines on one switch can connect with the internet uplink down.</li>
+          <li><strong>Across the internet, by default.</strong> <code>iroh</code>’s standard configuration publishes signed <a href="https://github.com/pubky/pkarr" target="_blank" rel="noopener">Pkarr</a> records to a server run by its maintainers, n0, and resolves them through DNS or HTTPS. In <code>iroh</code> 1.7.0 these records carry only the relay URL by default, <a href="https://github.com/n0-computer/iroh/blob/main/iroh/src/address_lookup/pkarr.rs" target="_blank" rel="noopener">to avoid publishing IP addresses</a>. Direct addresses are worked out after the first contact. This is a dependency, though one that holds no accounts for your fleet.</li>
+          <li><strong>Across the internet, decentralized.</strong> The same signed records can go to the BitTorrent Mainline DHT. This is an additional crate you enable, not the default (<a href="https://docs.iroh.computer/concepts/discovery" target="_blank" rel="noopener">iroh address lookup docs</a>). DHT routers help you join the routing table; they never see session content. Anyone who knows a public key can look up its record, so lookups can reveal which relay a device uses.</li>
           <li><strong>Sovereign.</strong> Serve the TXT records from your own zone, for example <code>_iroh.&lt;z32-endpoint-id&gt;.mesh.example.com</code>, and run your own <code>iroh-relay</code>. No third party is then needed for lookup or relay, beyond ordinary DNS and internet access.</li>
         </ol>
         <h3>Layer B: proving who belongs</h3>
         <p><span class="badge badge-partial">Design target</span> Knowing an <code>EndpointId</code> grants nothing. Membership is established once, out of band:</p>
         <ol>
           <li>The owner creates a <strong>mesh root key</strong>, ideally kept offline or in hardware.</li>
-          <li>An existing device shows a QR code or ticket with the root public key, at least one peer’s <code>EndpointId</code>, an optional relay hint, and a short-lived single-use join token.</li>
-          <li>The new device dials that peer over QUIC, both sides verify keys, and the new device receives a root-signed certificate.</li>
-          <li>Only certificate holders are admitted to the fleet’s <code>iroh-gossip</code> topic, which then carries membership changes, revocations and status digests.</li>
+          <li>The root key certifies one or more trusted devices as <strong>enrollers</strong>. An enroller can add ordinary devices but cannot create other enrollers. Having two avoids depending on one laptop being awake.</li>
+          <li>An enroller shows a QR code or ticket with the root public key, its own <code>EndpointId</code>, an optional relay hint, and a short-lived join token. Only that enroller accepts the token, and only once.</li>
+          <li>The new device dials the enroller over QUIC. The enroller shows the new device’s key fingerprint, and the owner confirms that it matches. This stops someone who photographed the code from joining first.</li>
+          <li>The new device receives a certificate that chains to the root. Enrollers also renew certificates, well before they expire.</li>
+          <li>Only certificate holders are admitted to the fleet’s <code>iroh-gossip</code> topic, which announces status and membership changes.</li>
         </ol>
-        <p>Step 4 is work the app must do. <a href="https://github.com/n0-computer/iroh-gossip" target="_blank" rel="noopener"><code>iroh-gossip</code></a> broadcasts among peers that share a topic ID, using HyParView and PlumTree. A topic ID is an identifier, not an access-control list. The accept handler must check certificates before letting a peer in, and every digest must be signed so receivers can verify its author however it was forwarded.</p>
+        <p>The cost of keeping the root offline is that each enroller holds a powerful key. A stolen one can add devices until the root revokes it, and the safe response is to reapprove everything it enrolled.</p>
+        <p><strong>Gossip is not storage.</strong> We found no feature in <code>iroh-gossip</code> that replays messages to a device that was offline. Membership therefore also needs a <strong>signed, numbered list with an expiry date</strong>, written by one designated device, kept on always-on machines and fetched on every reconnect. When the list has expired, membership is unknown and a device should refuse new peers.</p>
+        <p>Admission control is work the app must do. <a href="https://github.com/n0-computer/iroh-gossip" target="_blank" rel="noopener"><code>iroh-gossip</code></a> broadcasts among peers that share a topic ID, using HyParView and PlumTree. A topic ID is an identifier, not an access-control list. The accept handler must check certificates before letting a peer in, and every digest must be signed so receivers can verify its author however it was forwarded.</p>
       </section>
 
       <section id="caveats">
         <h2><span class="sec-num">Section 4</span>Honest Caveats and Failure Modes</h2>
         <ul>
-          <li><strong>Relays remain.</strong> Symmetric NATs and strict corporate or hotel firewalls defeat hole-punching. The iroh project says roughly <a href="https://docs.iroh.computer/concepts/holepunching" target="_blank" rel="noopener">nine in ten network configurations</a> allow a direct connection. We have not measured this ourselves. A relay sees encrypted QUIC packets, but also who talks to whom, when and how much.</li>
-          <li><strong>Browsers are second-class.</strong> A tab cannot bind the UDP sockets that hole-punching needs. Web clients need a bridge on a local desktop or anchor, or an ordinary HTTPS route.</li>
+          <li><strong>Relays remain.</strong> Symmetric NATs and strict corporate or hotel firewalls often defeat hole-punching. The iroh project says roughly <a href="https://docs.iroh.computer/concepts/holepunching" target="_blank" rel="noopener">nine in ten network configurations</a> allow a direct connection. We have not measured this ourselves. A relay sees encrypted QUIC packets, but also who talks to whom, when and how much.</li>
+          <li><strong>Browsers are always relayed.</strong> <code>iroh</code> <a href="https://docs.iroh.computer/deployment/wasm-browser-support" target="_blank" rel="noopener">runs in a browser as WebAssembly</a>, still encrypted end to end, but every connection goes through a relay because it cannot send UDP packets directly from a tab. Browsers can make direct connections with WebRTC, which <code>iroh</code>’s docs mention as a possible future route. A bridge on a machine you own, or ordinary HTTPS, also works.</li>
           <li><strong>UDP can be blocked outright.</strong> Some networks pass only TCP 443. Sessions there live on the relay, with TCP’s head-of-line blocking back in the path.</li>
-          <li><strong>Revocation is eventual.</strong> With no central server, a peer that has not heard the gossip will still accept a revoked device. Short certificate lifetimes bound the exposure, at the cost of regular renewal.</li>
-          <li><strong>The root key is a real responsibility.</strong> Lose it and you cannot enroll devices; leak it and an attacker can. Recovery needs a plan before the first device joins.</li>
+          <li><strong>Revocation is eventual.</strong> A peer that has not heard about a revocation will still accept the device, and a dishonest machine could withhold the news. Expiry dates limit the exposure, but only if clocks are roughly right and open connections are rechecked. The cost is regular renewal.</li>
+          <li><strong>The root key is a real responsibility.</strong> Lose it and you cannot replace or revoke enrollers; leak it and an attacker controls the fleet. Recovery needs a plan before the first device joins.</li>
           <li><strong>Legacy protocols still need Layer 3.</strong> Recovery SSH, file mounts, metrics scraping and hypervisor consoles do not speak <code>iroh</code>.</li>
         </ul>
         <h3>Coexisting with a VPN</h3>
-        <p>The layers are complementary. A practical arrangement is a self-hosted overlay such as NetBird for daily infrastructure access, a second independent overlay such as Tailscale kept on standby for break-glass recovery, and Layer-7 transport inside the apps that need to roam. The break-glass path should share no control plane with the thing it rescues.</p>
+        <p>The layers are complementary. A practical arrangement is a self-hosted overlay such as NetBird for daily infrastructure access, a second independent overlay such as Tailscale kept on standby for break-glass recovery, and Layer-7 transport inside the apps that need to roam. The break-glass path should share no control plane with the thing it rescues. iOS runs only one VPN at a time, so on a phone or tablet “standby” means switching by hand. <a href="./blog/rex-tailscale-autopsy.html">Field Note 01</a> shows how easily that is missed.</p>
         <p>The sibling volume covers the forge-level view: <a href="https://deepwatrcreatur.github.io/next-gen-code-forge/scale-and-skeptics.html#iroh-essential" target="_blank" rel="noopener">whether Iroh is essential</a> and <a href="https://deepwatrcreatur.github.io/next-gen-code-forge/scale-and-skeptics.html#tech-ref" target="_blank" rel="noopener">unbundling SSH’s six jobs</a>.</p>
       </section>
 
