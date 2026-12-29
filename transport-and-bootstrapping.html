@@ -37,7 +37,8 @@
         <li><a href="#comparison">1. L3 VPN vs. L7 Mesh</a></li>
         <li><a href="#roaming">2. QUIC Under Roaming</a></li>
         <li><a href="#bootstrapping">3. Two-Layer Bootstrapping</a></li>
-        <li><a href="#caveats">4. Honest Caveats</a></li>
+        <li><a href="#port-443">4. Port 443 and the DHT</a></li>
+        <li><a href="#caveats">5. Honest Caveats</a></li>
       </ol>
       <hr class="toc-divider" />
       <p class="toc-title">In This Volume</p>
@@ -169,12 +170,39 @@
         <p>Admission control is work the app must do. <a href="https://github.com/n0-computer/iroh-gossip" target="_blank" rel="noopener"><code>iroh-gossip</code></a> broadcasts among peers that share a topic ID, using HyParView and PlumTree. A topic ID is an identifier, not an access-control list. The accept handler must check certificates before letting a peer in, and every digest must be signed so receivers can verify its author however it was forwarded.</p>
       </section>
 
+      <section id="port-443">
+        <h2><span class="sec-num">Section 4</span>Is It Just BitTorrent Over Port 443?</h2>
+        <p>It is tempting to picture this as BitTorrent for your own devices: each one finds the others through the DHT, and it works anywhere port 443 is open. That is partly right, but it merges three separate jobs.</p>
+        <ul>
+          <li><strong>The DHT finds addresses, not your devices.</strong> It answers “where is this public key?” It does not know which keys are yours. That list, and approving new devices, is <a href="#bootstrapping">Layer B</a>.</li>
+          <li><strong>The DHT is optional and does not use port 443.</strong> BitTorrent’s DHT <a href="https://www.bittorrent.org/beps/bep_0005.html" target="_blank" rel="noopener">runs over UDP</a>, so a network that passes only TCP 443 blocks it. <code>iroh</code>’s default lookup, over DNS or HTTPS, can still work there.</li>
+          <li><strong>Port 443 leads to a relay, not to your other device.</strong> Each device keeps an HTTPS connection, upgraded to a WebSocket, to a relay server. <code>iroh</code>’s documentation says the relay is always used, at least to introduce the two devices. Direct connections then use UDP on ports chosen by the operating system.</li>
+        </ul>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>What the network allows</th><th>What to expect from <code>iroh</code></th></tr></thead>
+            <tbody>
+              <tr><td>Outbound UDP and TCP 443</td><td>Usually a direct connection after the relay introduces the devices. Some NATs still force traffic to stay on the relay</td></tr>
+              <tr><td>TCP 443 and DNS, but no UDP to the internet</td><td>Works through the relay, with more delay. Devices on the same local network may still connect directly. No DHT lookups</td></tr>
+              <tr><td>UDP to port 443 only</td><td>No gain. Direct connections use other ports, so traffic stays on the relay</td></tr>
+              <tr><td>Web browsing only, with WebSocket upgrades blocked</td><td>Does not connect</td></tr>
+              <tr><td>Web traffic decrypted and inspected</td><td>Fails by default. The app’s developers can fix it by trusting the operating system’s certificates</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>Apart from the DHT note, these come from <code>iroh</code>’s <a href="https://docs.iroh.computer/configuring-networks" target="_blank" rel="noopener">guide to enterprise networks</a>. We have not tested them ourselves.</p>
+        <p><strong>Somebody has to run the relay.</strong> It cannot read the traffic, but it is a server you depend on. The free public relays are rate-limited and <a href="https://docs.iroh.computer/concepts/relays" target="_blank" rel="noopener">meant for development and testing</a>, so real use means paying for a relay or running your own.</p>
+        <h3>Does this make Tailscale unnecessary?</h3>
+        <p>For one app that builds in <code>iroh</code>, it can. For everything else, no: SSH, file shares and dashboards still need a network-level route.</p>
+        <p>Nor is <code>iroh</code> clearly better at getting through firewalls. Tailscale works in much the same way, trying direct UDP and falling back to <a href="https://tailscale.com/kb/1082/firewall-ports" target="_blank" rel="noopener">its own relays over TCP 443</a>. The gain is elsewhere: no VPN app to clash with another, no VPN account, and access to one app instead of a whole machine. The price is building device approval and removal yourself.</p>
+      </section>
+
       <section id="caveats">
-        <h2><span class="sec-num">Section 4</span>Honest Caveats and Failure Modes</h2>
+        <h2><span class="sec-num">Section 5</span>Honest Caveats and Failure Modes</h2>
         <ul>
           <li><strong>Relays remain.</strong> Symmetric NATs and strict corporate or hotel firewalls often defeat hole-punching. The iroh project says roughly <a href="https://docs.iroh.computer/concepts/holepunching" target="_blank" rel="noopener">nine in ten network configurations</a> allow a direct connection. We have not measured this ourselves. A relay sees encrypted QUIC packets, but also who talks to whom, when and how much.</li>
           <li><strong>Browsers are always relayed.</strong> <code>iroh</code> <a href="https://docs.iroh.computer/deployment/wasm-browser-support" target="_blank" rel="noopener">runs in a browser as WebAssembly</a>, still encrypted end to end, but every connection goes through a relay because it cannot send UDP packets directly from a tab. Browsers can make direct connections with WebRTC, which <code>iroh</code>’s docs mention as a possible future route. A bridge on a machine you own, or ordinary HTTPS, also works.</li>
-          <li><strong>UDP can be blocked outright.</strong> Some networks pass only TCP 443. Sessions there live on the relay, with TCP’s head-of-line blocking back in the path.</li>
+          <li><strong>UDP can be blocked outright.</strong> Some networks pass only TCP 443. Sessions there live on the relay, with TCP’s head-of-line blocking back in the path. <a href="#port-443">Section 4</a> lists what to expect on each kind of network.</li>
           <li><strong>Revocation is eventual.</strong> A peer that has not heard about a revocation will still accept the device, and a dishonest machine could withhold the news. Expiry dates limit the exposure, but only if clocks are roughly right and open connections are rechecked. The cost is regular renewal.</li>
           <li><strong>The root key is a real responsibility.</strong> Lose it and you cannot replace or revoke enrollers; leak it and an attacker controls the fleet. Recovery needs a plan before the first device joins.</li>
           <li><strong>Legacy protocols still need Layer 3.</strong> Recovery SSH, file mounts, metrics scraping and hypervisor consoles do not speak <code>iroh</code>.</li>

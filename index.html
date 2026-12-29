@@ -199,7 +199,7 @@
           <table>
             <thead><tr><th>Question</th><th>Answer</th></tr></thead>
             <tbody>
-              <tr><td>Do relays go away?</td><td><strong>No.</strong> Some networks block direct connections. Traffic then crosses a relay, which sees encrypted packets and connection metadata but not content.</td></tr>
+              <tr><td>Do relays go away?</td><td><strong>No.</strong> Some networks block direct connections. Traffic then crosses a relay, which sees encrypted packets and connection metadata but not content. See <a href="./transport-and-bootstrapping.html#port-443">what works on port 443 alone</a>.</td></tr>
               <tr><td>Does it work in a browser tab?</td><td><strong>Not directly.</strong> <code>iroh</code> can run in a browser, but all its traffic there goes through a relay, still encrypted end to end. A bridge through a machine you own also works.</td></tr>
               <tr><td>Can I uninstall my VPN?</td><td><strong>Probably not.</strong> Recovery SSH, file shares, monitoring and internal web pages still want a network-level overlay.</td></tr>
               <tr><td>Can I keep working while the laptop sleeps?</td><td><strong>You can read, not resume.</strong> To run the agent again, wake the laptop or fork its last checkpoint on another machine.</td></tr>
