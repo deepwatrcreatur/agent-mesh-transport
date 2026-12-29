@@ -106,6 +106,21 @@
 
       <section id="s2">
         <h2><span class="sec-num">Section II</span>The Core Shift: From Network Plumbing to App Transport</h2>
+        <h3 id="layers">Three questions that are easy to mix up</h3>
+        <p>Arguments about remote coding tools often treat three separate problems as one. A fix for one rarely fixes the others.</p>
+        <div class="table-wrap">
+          <table>
+            <thead><tr><th>Layer</th><th>The question</th><th>What helps</th></tr></thead>
+            <tbody>
+              <tr><td><strong>What gets sent</strong></td><td>Redrawn terminal screens, or small state updates?</td><td>Sending state and drawing it on the device. This is the main point of Theo Browne’s <a href="https://www.youtube.com/watch?v=iG5mGnMM0zc" target="_blank" rel="noopener">“Please stop using SSH”</a>.</td></tr>
+              <tr><td><strong>Who connects to whom</strong></td><td>Does every device connect to every machine, or go through one hub?</td><td>One always-on hub you own. See <a href="./blog/theo-t3code-discovery-and-bandwidth.html">Field Note 02</a>.</td></tr>
+              <tr><td><strong>How they reach each other</strong></td><td>How do you get through home routers and firewalls, and what happens when the network changes?</td><td>A mesh VPN, or a Layer-7 transport such as <code>iroh</code>.</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>The layers still affect each other. An app that sends less needs less from the network, but no app can help if the machine is unreachable. And a better network does not fix a wasteful app: a terminal program that keeps redrawing its screen sends the same redraws over <code>iroh</code>.</p>
+        <p>If a VPN already connects your machines, start with the first two layers. Changing the third makes most sense when a VPN is not an option, such as for people or devices you cannot add to one, or a tablet already using another VPN. The rest of this section is about that third layer.</p>
+        <h3>Where the third layer lives</h3>
         <p>A VPN gives a <em>machine</em> an address on a private network. Every app on top then has to work out who is calling and what to do when the address changes.</p>
         <p>A Layer-7 transport such as <a href="https://www.iroh.computer/" target="_blank" rel="noopener"><code>iroh</code></a> gives the <em>app itself</em> a cryptographic identity. You connect to a public key, not an IP address. The key stays the same when the device moves from Wi-Fi to cellular, so the app always knows what to reconnect to. A live connection can sometimes survive the move too, as long as the app has not been suspended.</p>
         <figure class="diagram">
